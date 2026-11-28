@@ -24,17 +24,23 @@ Before editing files for a substantial task:
 ## After you edit: run the check
 
 1. `bun run check:plain` runs `tinker check`.
-   It runs five stages: types, rules, graph,
-   tests, then exits. The graph is
+   It runs six stages: types, rules, graph,
+   tests, exits, then effects. The graph is
    `tinker.graph`: one line per operation, with
-   what it reads, writes and calls. After you
-   change an operation, run
-   `bunx tinker graph --write`, read the diff,
-   and commit it.
+   what it reads, writes and calls.
    An exit is one way out of an
    operation: each `kind` of its answer, a
    refusal, or a plain return. A test must reach
    each one.
+   The effects are `tinker.effects`: one line
+   per operation and exit, with the cells the
+   tests saw it write.
+   After you change an operation or a test, run
+   `bunx tinker check --write`, read the diff of
+   both files, and commit them. A changed line
+   you did not mean is a bug: fix the code.
+   Do not delete an assert and write the file
+   again to make a finding go away.
    A finding is one line, then its fix:
    `<file>:<line> <rule id> <what is there>`.
    The last line says what to do next.

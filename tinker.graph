@@ -1,14 +1,21 @@
-comment.add.do exits{added,gone} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam}
-greet.here exits{value} reads{} writes{} calls{}
-issue.create.do exits{created,gone} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam}
-issue.move.do exits{gone,moved,stale} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam}
-issues.demoSignIn exits{refused,value} reads{} writes{} calls{}
-issues.inTeam exits{value} reads{issues.members.of} writes{} calls{}
-issues.membersOnly exits{refused,value} reads{} writes{} calls{issues.inTeam}
-issues.signIn exits{value} reads{} writes{issues.me.set} calls{}
-issues.whoMeta exits{value} reads{issues.me.get} writes{} calls{}
-team.add.do exits{added,gone} reads{} writes{issues.members.set} calls{issues.inTeam}
-team.create.do exits{created,exists} reads{issues.members.where} writes{issues.members.set} calls{}
-todo.add.do exits{value} reads{} writes{todo.list.set} calls{}
-todo.remove.do exits{gone,removed} reads{todo.list.of} writes{todo.list.delete} calls{}
-todo.toggle.do exits{gone,toggled} reads{todo.list.of} writes{todo.list.set} calls{}
+# tinker.graph 3
+comment.add.do exits{added,gone} faults{} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam} uses{}
+greet.here exits{value} faults{} reads{} writes{} calls{} uses{}
+issue.create.do exits{created,gone} faults{} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam} uses{}
+issue.move.do exits{gone,moved,stale} faults{} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam} uses{}
+issues.demoSignIn exits{refused,value} faults{} reads{} writes{} calls{} uses{}
+issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} uses{}
+issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{}
+issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{}
+issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{}
+team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{}
+team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{}
+todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{}
+todo.remove.do exits{gone,removed} faults{} reads{todo.list.of} writes{todo.list.delete} calls{} uses{}
+todo.toggle.do exits{gone,toggled} faults{} reads{todo.list.of} writes{todo.list.set} calls{} uses{}
+view src/issues/board.tsx#Board reads{?} runs{?}
+view src/issues/board.tsx#Card reads{} runs{?}
+view src/issues/board.tsx#IssuesHome reads{issues.me.get} runs{?,issues.signIn}
+view src/issues/board.tsx#Thread reads{?} runs{?}
+view src/todo/todo-list.tsx#TodoList reads{?} runs{?}
+view src/todo/todo-list.tsx#TodoRow reads{} runs{?}
