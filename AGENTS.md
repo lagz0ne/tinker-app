@@ -31,7 +31,9 @@ Before editing files for a substantial task:
    An exit is one way out of an
    operation: each `kind` of its answer, a
    refusal, or a plain return. A test must reach
-   each one.
+   each one, and read the answer it gets:
+   `await op()` alone, or `toBeDefined()`, is a
+   finding.
    The effects are `tinker.effects`: one line
    per operation and exit, with the cells the
    tests saw it write.
