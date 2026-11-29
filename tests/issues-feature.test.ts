@@ -51,8 +51,13 @@ let n = 0;
 /** A fresh team that ana made and bo joined; cy is not in it. */
 const team = async () => {
   const teamId = `T${++n}`;
-  await ana.run(issues.api["team.create"], { input: { teamId } });
-  await ana.run(issues.api["team.add"], { input: { teamId, userId: "bo" } });
+  expect(await ana.run(issues.api["team.create"], { input: { teamId } })).toEqual({
+    kind: "created",
+    teamId,
+  });
+  expect(await ana.run(issues.api["team.add"], { input: { teamId, userId: "bo" } })).toEqual({
+    kind: "added",
+  });
   return teamId;
 };
 
@@ -166,7 +171,9 @@ test("comments: a part of their own, read by team and issue", async () => {
   const thread = bo.resolve(issues.board.comments.where({ teamId, issueId }));
   thread.watch(() => undefined);
 
-  await ana.run(issues.api["comment.add"], { input: { teamId, issueId, text: "Looks good" } });
+  expect(
+    await ana.run(issues.api["comment.add"], { input: { teamId, issueId, text: "Looks good" } }),
+  ).toEqual({ kind: "added" });
   await until(() => thread.get().length === 1);
 
   expect(thread.get()[0]).toMatchObject({ author: "ana", text: "Looks good" });
