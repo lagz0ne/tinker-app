@@ -45,7 +45,8 @@
   },
   "intent": {
     "skills": [
-      "@tinkered/*"
+      "@tinkered/*",
+      "@tanstack/router-core"
     ]
   }
 }

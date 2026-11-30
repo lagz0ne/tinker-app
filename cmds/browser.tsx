@@ -48,6 +48,8 @@ const router = createRouter({
   routeTree,
   context: { scope: live },
   scrollRestoration: true,
+  // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
+  defaultPreload: "intent",
   defaultErrorComponent: TinkerError,
   defaultNotFoundComponent: TinkerNotFound,
   Wrap: ({ children }) => <ScopeProvider scope={live}>{children}</ScopeProvider>,
