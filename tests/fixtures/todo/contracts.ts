@@ -1,5 +1,5 @@
 import { data, remoteData, rpc } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 // Shared by server and client: what can be read (board) and what can be asked (api).
 
@@ -26,7 +26,7 @@ export const board = remoteData({ todos, people, activity });
 /** Ask: every change is a call; the server is the only writer. No error list: outcomes are output. */
 export const api = rpc({
   "todo.add": {
-    input: z.object({ title: z.string().min(1) }),
+    input: z.object({ title: z.string().check(z.minLength(1)) }),
     output: z.object({ id: z.string() }),
   },
   "todo.toggle": {

@@ -2,7 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, isError, operation, rpc, transport } from "@tinkered/core";
 import type { Observe } from "@tinkered/core";
 import { afterAll, expect, test } from "vite-plus/test";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { greet } from "@/greet";
 import { greetOps } from "@/greet/greet.server";

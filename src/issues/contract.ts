@@ -1,5 +1,5 @@
 import { data, remoteData, rpc } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 // The issue board's contract: both sides import it. A team's issues move through four states,
 // live on every member's tab; each issue has a comment thread. Rebuilt from the Start-era board
@@ -64,21 +64,17 @@ const gone = z.object({ kind: z.literal("gone") });
 export const issueApi = rpc({
   "team.create": {
     input: z.object({
-      teamId: z
-        .string()
-        .trim()
-        .toUpperCase()
-        .regex(/^[A-Z][A-Z0-9]{1,9}$/),
+      teamId: z.string().check(z.trim(), z.toUpperCase(), z.regex(/^[A-Z][A-Z0-9]{1,9}$/)),
     }),
     /** The key as the server keeps it: the page opens the team there, never at its own copy. */
     output: z.object({ kind: z.enum(["created", "exists"]), teamId: z.string() }),
   },
   "team.add": {
-    input: team.extend({ userId: z.string().trim().min(1) }),
+    input: z.extend(team, { userId: z.string().check(z.trim(), z.minLength(1)) }),
     output: z.discriminatedUnion("kind", [z.object({ kind: z.literal("added") }), gone]),
   },
   "issue.create": {
-    input: team.extend({ title: z.string().trim().min(1).max(200) }),
+    input: z.extend(team, { title: z.string().check(z.trim(), z.minLength(1), z.maxLength(200)) }),
     output: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("created"), number: z.number() }),
       gone,
@@ -86,7 +82,7 @@ export const issueApi = rpc({
   },
   /** A move names the version it saw: a newer one answers `stale`, so no edit is lost. */
   "issue.move": {
-    input: team.extend({ id: z.string(), version: z.number(), state: z.enum(states) }),
+    input: z.extend(team, { id: z.string(), version: z.number(), state: z.enum(states) }),
     output: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("moved"), version: z.number() }),
       z.object({ kind: z.literal("stale"), version: z.number() }),
@@ -94,7 +90,10 @@ export const issueApi = rpc({
     ]),
   },
   "comment.add": {
-    input: team.extend({ issueId: z.string(), text: z.string().trim().min(1).max(5000) }),
+    input: z.extend(team, {
+      issueId: z.string(),
+      text: z.string().check(z.trim(), z.minLength(1), z.maxLength(5000)),
+    }),
     output: z.discriminatedUnion("kind", [z.object({ kind: z.literal("added") }), gone]),
   },
 });

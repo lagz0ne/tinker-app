@@ -3,7 +3,7 @@ import { createScope, data, operation, remoteData, rpc } from "@tinkered/core";
 import type { Observe, Scope } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 // O5: the server transport routes by a table built at start (gRPC addService, an HTTP router).
 

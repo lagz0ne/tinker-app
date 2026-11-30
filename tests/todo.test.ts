@@ -3,7 +3,7 @@ import { createScope, rpc } from "@tinkered/core";
 import type { Scope as CoreScope } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { routes } from "~/components/requests/index.server";
 

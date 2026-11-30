@@ -1,64 +1,58 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 
 const nonzeroId = /[1-9a-f]/;
+const nonzero = z.refine<string>((id) => nonzeroId.test(id));
+const traceHex = z.string().check(z.regex(/^[0-9a-f]{32}$/));
+const spanHex = z.string().check(z.regex(/^[0-9a-f]{16}$/));
+const nanos = z.string().check(z.regex(/^\d{1,20}$/));
+const short = z.string().check(z.maxLength(256));
+const long = z.string().check(z.maxLength(2048));
 
 const attribute = z.strictObject({
-  key: z.string().max(256),
-  value: z.strictObject({ stringValue: z.string().max(2048) }),
+  key: short,
+  value: z.strictObject({ stringValue: long }),
 });
 
 export const span = z.strictObject({
   side: z.enum(["server", "browser", "ssr", "worker"]),
-  traceId: z
-    .string()
-    .regex(/^[0-9a-f]{32}$/)
-    .refine((id) => nonzeroId.test(id)),
-  spanId: z
-    .string()
-    .regex(/^[0-9a-f]{16}$/)
-    .refine((id) => nonzeroId.test(id)),
-  parentSpanId: z
-    .string()
-    .regex(/^[0-9a-f]{16}$/)
-    .optional(),
-  flags: z.literal(0).or(z.literal(1)),
-  name: z.string().max(256),
+  traceId: traceHex.check(nonzero),
+  spanId: spanHex.check(nonzero),
+  parentSpanId: z.optional(spanHex),
+  flags: z.union([z.literal(0), z.literal(1)]),
+  name: short,
   kind: z.literal(1),
-  startTimeUnixNano: z.string().regex(/^\d{1,20}$/),
-  endTimeUnixNano: z.string().regex(/^\d{1,20}$/),
-  attributes: z.array(attribute).max(32),
+  startTimeUnixNano: nanos,
+  endTimeUnixNano: nanos,
+  attributes: z.array(attribute).check(z.maxLength(32)),
   events: z
     .array(
       z.strictObject({
-        name: z.string().max(256),
-        timeUnixNano: z.string().regex(/^\d{1,20}$/),
-        attributes: z.array(attribute).max(32),
+        name: short,
+        timeUnixNano: nanos,
+        attributes: z.array(attribute).check(z.maxLength(32)),
       }),
     )
-    .max(32),
+    .check(z.maxLength(32)),
   status: z.strictObject({
-    code: z.literal(1).or(z.literal(2)),
-    message: z.string().max(2048).optional(),
+    code: z.union([z.literal(1), z.literal(2)]),
+    message: z.optional(long),
   }),
 });
 
 export const logRecord = z.strictObject({
-  time: z.number().int().nonnegative(),
-  level: z.number().int().min(10).max(60),
-  msg: z.string().max(2048),
-  service: z.string().min(1).max(128),
+  time: z.int().check(z.nonnegative()),
+  level: z.int().check(z.minimum(10), z.maximum(60)),
+  msg: long,
+  service: z.string().check(z.minLength(1), z.maxLength(128)),
   side: z.enum(["server", "browser", "ssr", "worker"]),
-  traceId: z
-    .string()
-    .regex(/^[0-9a-f]{32}$/)
-    .optional(),
-  spanId: z
-    .string()
-    .regex(/^[0-9a-f]{16}$/)
-    .optional(),
-  attributes: z.record(z.string().max(256), z.string().max(2048)).optional(),
+  traceId: z.optional(traceHex),
+  spanId: z.optional(spanHex),
+  attributes: z.optional(z.record(short, long)),
 });
 
 export const telemetryBatch = z
-  .strictObject({ traces: z.array(span).max(64), logs: z.array(logRecord).max(64) })
-  .refine((batch) => batch.traces.length + batch.logs.length <= 64);
+  .strictObject({
+    traces: z.array(span).check(z.maxLength(64)),
+    logs: z.array(logRecord).check(z.maxLength(64)),
+  })
+  .check(z.refine((batch) => batch.traces.length + batch.logs.length <= 64));

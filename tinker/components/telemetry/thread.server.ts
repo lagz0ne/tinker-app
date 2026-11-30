@@ -1,6 +1,6 @@
 import { operation, resource, tag } from "@tinkered/core";
 import type { Capsule, Observe } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { abortReasons } from "~/components/errors";
 

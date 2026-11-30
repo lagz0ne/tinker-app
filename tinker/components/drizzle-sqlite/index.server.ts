@@ -1,7 +1,7 @@
 import { capsule, data, operation, resource, tag } from "@tinkered/core";
 import type { Resource } from "@tinkered/core";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import type { Errors } from "~/components/errors";
 
@@ -32,7 +32,7 @@ const driver = tag<Resource.Handle<Promise<SqliteConnection>>>({ label: "drizzle
 const migrations = tag<string | false>({
   label: "drizzleSqlite.migrations",
   default: "drizzle/sqlite",
-  parse: z.union([z.string().min(1), z.literal(false)]),
+  parse: z.union([z.string().check(z.minLength(1)), z.literal(false)]),
 });
 
 /** The root's own closing signal, written at start. A session resource built with this very

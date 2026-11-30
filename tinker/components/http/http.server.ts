@@ -1,5 +1,5 @@
 import { operation, resource } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { abortReasons } from "~/components/errors";
 import type { Errors } from "~/components/errors";
@@ -10,12 +10,9 @@ import { httpBackend } from "./backend";
 const requestShape = z
   .strictObject({
     url: z.url({ protocol: /^https?$/ }),
-    method: z
-      .string()
-      .regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/)
-      .toUpperCase(),
-    headers: z.record(z.string(), z.string()).optional(),
-    body: z.string().optional(),
+    method: z.string().check(z.regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/), z.toUpperCase()),
+    headers: z.optional(z.record(z.string(), z.string())),
+    body: z.optional(z.string()),
   })
   .brand<"HttpRequest">();
 
@@ -24,9 +21,9 @@ const codeShape = z.union([z.string(), z.number()]);
 
 /** Caught native errors are not operation input; each failure field is checked on its own. */
 const failureShape = z.object({
-  name: z.unknown().optional(),
-  code: z.unknown().optional(),
-  cause: z.unknown().optional(),
+  name: z.optional(z.unknown()),
+  code: z.optional(z.unknown()),
+  cause: z.optional(z.unknown()),
 });
 
 /** Closing this session or an ancestor ends HTTP waits before graceful work drains.
@@ -99,8 +96,8 @@ export const httpRequest = operation({
 
         const nested = failureShape.safeParse(failure.data.cause);
         const details = nested.success ? nested.data : failure.data;
-        const name = nameShape.optional().catch(undefined);
-        const code = codeShape.optional().catch(undefined);
+        const name = z.catch(z.optional(nameShape), undefined);
+        const code = z.catch(z.optional(codeShape), undefined);
 
         return raise("HttpRequestFailed", {
           method,

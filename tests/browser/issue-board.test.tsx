@@ -7,7 +7,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { issues } from "@/issues";
 import { issueOps, membersOnly, demoSignIn } from "@/issues/ops.server";

@@ -1,6 +1,6 @@
 import { namespace, operation } from "@tinkered/core";
 import type { Observe } from "@tinkered/core";
-import type { z } from "zod";
+import type { z } from "zod/mini";
 
 import type { span, logRecord, telemetryBatch } from "./records.server";
 

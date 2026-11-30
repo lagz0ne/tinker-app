@@ -2,7 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, data, operation, remoteData, rpc, tag, transport } from "@tinkered/core";
 import { createMemory, makeTestClock, memory } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { routes } from "~/components/requests/index.server";
 

@@ -1,5 +1,5 @@
 import { operation } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import {
   placeAddress,
@@ -40,7 +40,7 @@ export const placeRead = operation({
 /** Write the place and the screens the address names: the page's one writer of both cells. */
 export const placeWrite = operation({
   label: "place.write",
-  input: z.object({ place: placeName.nullable(), stack: z.array(placeName) }),
+  input: z.object({ place: z.nullable(placeName), stack: z.array(placeName) }),
   depends: { place: placeNow.controller, stack: placeStack.controller },
   run: ({ place, stack }, { input }) => {
     place.set(input.place);
@@ -169,7 +169,7 @@ export const placeMoved = operation({
  */
 export const placeClean = operation({
   label: "place.clean",
-  input: z.object({ names: z.array(placeName), place: placeName.optional() }),
+  input: z.object({ names: z.array(placeName), place: z.optional(placeName) }),
   depends: {
     address: placeAddress.required,
     read: placeRead.controller,

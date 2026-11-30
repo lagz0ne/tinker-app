@@ -1,5 +1,5 @@
 import { data, remoteData, rpc } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 // The todo feature's contract: both sides import it. What can be read (`todoBoard`, remote data)
 // and what can be asked (`todoApi`, rpc). Both are capsules: each cmd installs them with its side's
@@ -31,7 +31,7 @@ export const todoBoard = remoteData({ todos });
 /** Ask: every change is a call, and the server is the only writer. Outcomes are output. */
 export const todoApi = rpc({
   "todo.add": {
-    input: z.object({ title: z.string().trim().min(1) }),
+    input: z.object({ title: z.string().check(z.trim(), z.minLength(1)) }),
     output: z.object({ id: z.string() }),
   },
   "todo.toggle": {

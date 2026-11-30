@@ -5,7 +5,7 @@ import { bytes, createScope, operation, rpc, transport } from "@tinkered/core";
 import type { RpcBody } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { afterAll, expect, test } from "vite-plus/test";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 const { hook } = transport;
 

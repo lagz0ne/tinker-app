@@ -2,7 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { PartState, RemoteFault } from "@tinkered/core";
 import { useData, useRun } from "@tinkered/react";
 import { memo } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { type Issue, issueApi, issueBoard, states } from "./contract";
 import { me as signedAs, signIn } from "./sign-in";

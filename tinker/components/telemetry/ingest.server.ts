@@ -1,5 +1,5 @@
 import { operation, resource, tag } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import type { Errors } from "~/components/errors";
 import { requestStop } from "~/components/requests";
@@ -39,10 +39,12 @@ export const browserIngest = resource({
   }),
 });
 
-const browserBatch = telemetryBatch.refine(
-  (batch) =>
-    batch.logs.every((log) => log.side === "browser") &&
-    batch.traces.every((span) => span.side === "browser"),
+const browserBatch = telemetryBatch.check(
+  z.refine(
+    (batch) =>
+      batch.logs.every((log) => log.side === "browser") &&
+      batch.traces.every((span) => span.side === "browser"),
+  ),
 );
 
 /** The request owns its reader and caps retained bytes before JSON or UTF-8 work. */

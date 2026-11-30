@@ -1,16 +1,18 @@
 import type { AnyRouter, RouterHistory } from "@tanstack/react-router";
 import { data, tag } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 /**
  * The route's search, as the page's own route parses it (`validateSearch`): the place the address names, and only
  * that. A default here would be a place the address never named, and TanStack writes a route's validated search back
  * into the address on a load, so an invented place would ride beside a link's own params and win over them.
  */
-export const placeSearch = z.object({ place: z.string().min(1).optional().catch(undefined) });
+export const placeSearch = z.object({
+  place: z.catch(z.optional(z.string().check(z.minLength(1))), undefined),
+});
 
 /** A place's name: the address's `place`, or one the caller goes to. */
-export const placeName = z.string().min(1);
+export const placeName = z.string().check(z.minLength(1));
 
 /**
  * What the page needs of the browser's address: where it is, and how to walk it. TanStack's own `RouterHistory`

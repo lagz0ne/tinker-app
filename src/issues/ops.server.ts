@@ -1,5 +1,5 @@
 import { operation, tag, transport } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { comments, issueApi, issueBoard, issues, members } from "./contract";
 

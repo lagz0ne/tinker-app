@@ -1,6 +1,6 @@
 import { operation } from "@tinkered/core";
 import { asc, eq, sql } from "drizzle-orm";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { drizzlePg } from "~/components/drizzle-pg/index.server";
 import type { Errors } from "~/components/errors";
@@ -10,7 +10,7 @@ import { notes } from "./pg-schema";
 /** Adds a note in the call's transaction. The row type comes from the schema. */
 export const addNote = operation({
   label: "notes.add",
-  input: z.object({ title: z.string().min(1) }),
+  input: z.object({ title: z.string().check(z.minLength(1)) }),
   depends: { tx: drizzlePg.tx },
   run: async ({ tx }, { input }) => {
     const [row] = await tx.insert(notes).values({ title: input.title }).returning();
@@ -32,7 +32,7 @@ export const addTwoThenFail = operation({
 /** Two ops in one call share the one transaction: a subflow sees the parent's tx. */
 export const addAndVote = operation({
   label: "notes.addAndVote",
-  input: z.object({ title: z.string().min(1) }),
+  input: z.object({ title: z.string().check(z.minLength(1)) }),
   depends: { tx: drizzlePg.tx, add: addNote },
   run: async ({ tx, add }, { input }) => {
     const row = await add.run({ input });

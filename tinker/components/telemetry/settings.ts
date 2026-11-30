@@ -1,6 +1,6 @@
 import { LEVELS, tag } from "@tinkered/core";
 import type { Observe } from "@tinkered/core";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 export const telemetrySide = tag({
   label: "telemetry.side",
@@ -9,7 +9,7 @@ export const telemetrySide = tag({
 
 export const telemetryService = tag({
   label: "telemetry.service",
-  parse: z.string().min(1),
+  parse: z.string().check(z.minLength(1)),
 });
 
 export const tracesUrl = tag({ label: "telemetry.tracesUrl", parse: z.instanceof(URL) });
@@ -25,7 +25,7 @@ export const logLevel = tag<Observe.Level>({
 export const spanHistory = tag<number>({
   label: "telemetry.spanHistory",
   default: 80,
-  parse: z.number().int().min(0),
+  parse: z.int().check(z.minimum(0)),
 });
 
 /**
