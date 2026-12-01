@@ -8,7 +8,7 @@ import { Greeting } from "@/greet/greeting";
 import { Board, IssuesHome, Thread } from "@/issues/board";
 import { TodoList } from "@/todo/todo-list";
 
-const root = createRootRouteWithContext<{ scope: Scope.Handle }>()({ component: Outlet });
+const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({ component: Outlet });
 
 const index = createRoute({
   getParentRoute: () => root,

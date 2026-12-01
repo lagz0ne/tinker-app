@@ -27,15 +27,15 @@ test("an issue made and moved on one tab moves on the drawn tab; a thread takes 
     ],
   }).ready;
   const tab = async (name: string) => {
-    const scope = await createScope({
+    const scope = createScope({
       capsules: [
         exits({ store: localStorage }),
         memory.client({ peer: server, meta: whoMeta }),
         issues.board({ read: memory.client }),
         issues.api({ remote: memory.client }),
       ],
-    }).ready;
-    scope.run(signIn, { input: { name } });
+    });
+    await scope.run(signIn, { input: { name } });
     return scope;
   };
   const [ana, bo] = [await tab("ana"), await tab("bo")];
@@ -116,14 +116,14 @@ test('"Open team" on a new key makes the team and shows its board', async () => 
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const dee = await createScope({
+  const dee = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
+  });
   const history = createMemoryHistory({ initialEntries: ["/issues"] });
   const router = createRouter({ routeTree, history, context: { scope: dee } });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -158,15 +158,15 @@ test('a tab that is not in the team sees why; "Try again" shows the team once it
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const cy = await createScope({
+  const cy = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  cy.run(signIn, { input: { name: "cy" } });
+  });
+  await cy.run(signIn, { input: { name: "cy" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/OPS"] });
   const router = createRouter({ routeTree, history, context: { scope: cy } });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -209,15 +209,15 @@ test('a refused thread says why; "Try again" shows its comments once it is allow
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   await ana.run(issues.api["issue.create"], { input: { teamId: "ENG", title: "Login fails" } });
   const id = server.resolve(issues.board.issues).get()[0]!.id;
@@ -255,14 +255,14 @@ test("a tab that is not signed in is told to sign in", async () => {
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const nobody = await createScope({
+  const nobody = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
+  });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
   const router = createRouter({ routeTree, history, context: { scope: nobody } });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -302,15 +302,15 @@ test("a board that is not read yet says that it loads", async () => {
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
   const router = createRouter({ routeTree, history, context: { scope: ana } });
@@ -349,15 +349,15 @@ test("a stale move says that someone else changed the issue", async () => {
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   await ana.run(issues.api["issue.create"], { input: { teamId: "ENG", title: "Login fails" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
@@ -405,15 +405,15 @@ test("a call that answers gone says so", async () => {
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   await ana.run(issues.api["issue.create"], { input: { teamId: "ENG", title: "Login fails" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
@@ -459,7 +459,7 @@ test("a call that breaks on the server shows a ref, and the server's trace has t
     ],
   }).ready;
   // The tab observes, as the real page does (`telemetry.browser`): the fault's ref is its trace.
-  const ana = await createScope({
+  const ana = createScope({
     observe: { export: () => undefined },
     capsules: [
       exits({ store: localStorage }),
@@ -467,8 +467,8 @@ test("a call that breaks on the server shows a ref, and the server's trace has t
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
   const router = createRouter({ routeTree, history, context: { scope: ana } });
@@ -505,15 +505,15 @@ test("the server goes away with the page open: the page says that it is offline"
       memory.server({ services: [issues.board, issues.api] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   await ana.run(issues.api["team.create"], { input: { teamId: "ENG" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
   const router = createRouter({ routeTree, history, context: { scope: ana } });
@@ -548,7 +548,7 @@ const pageOf = operation({
   label: "test.issues.page",
   input: z.custom<{ reads: Scope.Handle; api: Scope.Handle }>(),
   run: async (_, { input }) => {
-    const ana = await createScope({
+    const ana = createScope({
       capsules: [
         exits({ store: localStorage }),
         memory.client({ peer: input.reads }),
@@ -556,7 +556,7 @@ const pageOf = operation({
         calls.client({ peer: input.api }),
         issues.api({ remote: calls.client }),
       ],
-    }).ready;
+    });
     const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
     const router = createRouter({ routeTree, history, context: { scope: ana } });
     const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -653,15 +653,15 @@ test("a call to an address the server does not have says that the page is old", 
       memory.server({ services: [issues.board] }),
     ],
   }).ready;
-  const ana = await createScope({
+  const ana = createScope({
     capsules: [
       exits({ store: localStorage }),
       memory.client({ peer: server, meta: whoMeta }),
       issues.board({ read: memory.client }),
       issues.api({ remote: memory.client }),
     ],
-  }).ready;
-  ana.run(signIn, { input: { name: "ana" } });
+  });
+  await ana.run(signIn, { input: { name: "ana" } });
   const history = createMemoryHistory({ initialEntries: ["/issues/ENG"] });
   const router = createRouter({ routeTree, history, context: { scope: ana } });
   const root = createRoot(document.body.appendChild(document.createElement("div")));

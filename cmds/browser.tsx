@@ -42,17 +42,15 @@ import.meta.hot?.dispose(async () => {
   await app.closed;
 });
 
-const live = await app.ready;
-
 const router = createRouter({
   routeTree,
-  context: { scope: live },
+  context: { scope: app },
   scrollRestoration: true,
   // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
   defaultPreload: "intent",
   defaultErrorComponent: TinkerError,
   defaultNotFoundComponent: TinkerNotFound,
-  Wrap: ({ children }) => <ScopeProvider scope={live}>{children}</ScopeProvider>,
+  Wrap: ({ children }) => <ScopeProvider scope={app}>{children}</ScopeProvider>,
 });
 
 declare module "@tanstack/react-router" {
