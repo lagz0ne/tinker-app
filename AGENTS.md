@@ -51,6 +51,10 @@ Before editing files for a substantial task:
 2. `bun run check:style`: format and lint.
 3. `bun run check`: types, tests, build.
 
+Do not start `bun run dev` to check a change.
+`bun run check:plain` runs the tests; there is
+no server to start or stop.
+
 No cast: no `as` but `as const`, no `!`, no `any`.
 A `switch` on a call's `kind` has a case for
 each kind, and no `default`.
