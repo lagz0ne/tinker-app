@@ -48,6 +48,9 @@ jobs:
       # Fails here, with one clear line, when the image tag and package.json name two versions.
       - name: The image has the browser this Playwright wants
         run: test -x "$(bun -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')"
+      # No plain helper functions: every named function is an operation.
+      # `tinker check` runs on Node (tinkered ADR 0190), so this step comes before the block.
+      - run: bun run check:plain
       # Bun-first: from here on, a call to `node` fails the run.
       - name: Block node
         run: |
@@ -61,5 +64,3 @@ jobs:
       - run: bun run check
       # Format and lint (vp check).
       - run: bun run check:style
-      # No plain helper functions: every named function is an operation.
-      - run: bun run check:plain
