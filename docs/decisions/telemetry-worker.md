@@ -28,8 +28,9 @@ real work today:
   time strings, events.
 - `queue.ts` runs `JSON.stringify` and
   `encodeInto` per record, two records per span.
-- `publishQueued` sets `exportHealth` with a new
-  object per span.
+- `publishQueued` marks a health write as due.
+  One microtask a task sets `exportHealth` with
+  a new object (#123).
 - The queue sends batches of 64 records with
   `fetch`, on the same thread.
 - The console mirror is written there too.
