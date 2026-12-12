@@ -43,6 +43,23 @@ export const queue = resource({
     let state: "open" | "closing" | "closed" = "open";
     let publishing = true;
     let failed = false;
+    let healthDue = false;
+
+    /**
+     * One health write per task, with the queue as it is then. A sink can run inside a keyed
+     * build a reader started, where a cell write throws `WriteInRead` (ADR 0157, #123).
+     */
+    const publishHealth = () => {
+      healthDue = false;
+      if (!publishing) return;
+
+      const previous = health.get();
+      health.set(
+        previous.kind === "failed"
+          ? { ...previous, pending: records.length, dropped }
+          : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
+      );
+    };
 
     const owned = {
       ingest(batch: Telemetry.Batch) {
@@ -111,13 +128,9 @@ export const queue = resource({
         consoleBytes = 0;
       },
       publishQueued() {
-        if (publishing) {
-          const previous = health.get();
-          health.set(
-            previous.kind === "failed"
-              ? { ...previous, pending: records.length, dropped }
-              : { kind: pending ? "sending" : "queued", pending: records.length, dropped },
-          );
+        if (publishing && !healthDue) {
+          healthDue = true;
+          queueMicrotask(publishHealth);
         }
         if (state === "open" && (records.length >= 64 || queueBytes >= batchLimit)) {
           draining = true;
