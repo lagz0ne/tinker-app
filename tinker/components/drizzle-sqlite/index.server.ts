@@ -39,7 +39,10 @@ const migrations = tag<string | false>({
  * signal was built on the root itself: no call owns it, so it would never end. */
 const rootClosing = data<AbortSignal | undefined>({ initial: undefined });
 
-/** The shared db: reads and single statements outside a transaction. */
+/**
+ * The shared db, for reads: no write turn, committed rows only. On a file it is the driver's
+ * read-only reader, so a write on it throws: write through `tx`.
+ */
 const db = resource({
   label: "drizzleSqlite.db",
   depends: { connection: driver },

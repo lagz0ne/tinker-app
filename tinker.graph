@@ -1,21 +1,34 @@
-# tinker.graph 3
-comment.add.do exits{added,gone} faults{} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam} uses{}
-greet.here exits{value} faults{} reads{} writes{} calls{} uses{}
-issue.create.do exits{created,gone} faults{} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam} uses{}
-issue.move.do exits{gone,moved,stale} faults{} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam} uses{}
-issues.demoSignIn exits{refused,value} faults{} reads{} writes{} calls{} uses{}
-issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} uses{}
-issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{}
-issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{}
-issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{}
-team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{}
-team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{}
-todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{}
-todo.remove.do exits{gone,removed} faults{} reads{todo.list.of} writes{todo.list.delete} calls{} uses{}
-todo.toggle.do exits{gone,toggled} faults{} reads{todo.list.of} writes{todo.list.set} calls{} uses{}
+# tinker.graph 4
+comment.add.do exits{added,gone} faults{} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam} uses{} tree{issues.inTeam ?: if} own{2} depth{1} reach{1} weight{2}
+greet.here exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+issue.create.do exits{created,gone} faults{} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam} uses{} tree{issues.inTeam if .map} own{1} depth{1} reach{1} weight{1}
+issue.move.do exits{gone,moved,stale} faults{} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam} uses{} tree{issues.inTeam ?: if if} own{3} depth{1} reach{1} weight{3}
+issues.demoSignIn exits{refused,value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
+issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{} tree{?? issues.inTeam ?:} own{1} depth{1} reach{1} weight{1}
+issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
+team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{} tree{issues.inTeam if} own{1} depth{1} reach{1} weight{1}
+team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
+todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
+todo.remove.do exits{gone,removed} faults{} reads{todo.list.of} writes{todo.list.delete} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
+todo.toggle.do exits{gone,toggled} faults{} reads{todo.list.of} writes{todo.list.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 view src/issues/board.tsx#Board reads{?} runs{?}
 view src/issues/board.tsx#Card reads{} runs{?}
 view src/issues/board.tsx#IssuesHome reads{issues.me.get} runs{?,issues.signIn}
 view src/issues/board.tsx#Thread reads{?} runs{?}
-view src/todo/todo-list.tsx#TodoList reads{?} runs{?}
+view src/todo/todo-list.tsx#TodoList reads{todo.list.where} runs{?}
 view src/todo/todo-list.tsx#TodoRow reads{} runs{?}
+capsule greet exports{api=greet.api} governs{} config{} hooks{}
+capsule greet.api exports{answer=rpc.answer,greet=greet.api/greet,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule issues exports{api=issues.api,board=issues.board} governs{} config{} hooks{}
+capsule issues.api exports{answer=rpc.answer,comment.add=issues.api/comment.add,issue.create=issues.api/issue.create,issue.move=issues.api/issue.move,stream=rpc.stream,team.add=issues.api/team.add,team.create=issues.api/team.create} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule issues.board exports{comments=issues.comments,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,issues=issues.list,members=issues.members,states=remoteData.states} governs{comments,issues,members} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule issues.board.wire exports{answer=remoteData.answer,comments.ask=issues.board.wire/comments.ask,comments=issues.board.wire/comments,issues.ask=issues.board.wire/issues.ask,issues=issues.board.wire/issues,members.ask=issues.board.wire/members.ask,members=issues.board.wire/members,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule todo exports{api=todo.api,board=todo.board} governs{} config{} hooks{}
+capsule todo.api exports{answer=rpc.answer,stream=rpc.stream,todo.add=todo.api/todo.add,todo.remove=todo.api/todo.remove,todo.toggle=todo.api/todo.toggle} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,todos=todo.list} governs{todos} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+outside . files{1} lines{100}
+outside scripts files{5} lines{101}
+outside tests files{42} lines{5076}

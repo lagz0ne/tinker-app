@@ -105,14 +105,17 @@ for (const [name, make] of Object.entries(sinks)) {
     stop.abort();
     await app.close();
 
-    // The server traced nothing for taking the batches; the tab's own lines still go out.
-    expect(spansSent()).toEqual([]);
+    // The server traced nothing for taking the batches: the one span is the start of the routes
+    // capsule itself (a capsule's start is a span). The tab's own lines still go out.
+    expect(spansSent()).toEqual(["routes.start"]);
     const logs = sent.logs
       .join("\n")
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line));
-    expect(logs.filter((line) => line.side === "server")).toEqual([]);
+    // The one server line is that start span's own record.
+    const serverLines = logs.filter((line) => line.side === "server");
+    expect(serverLines.map((line) => line.msg)).toEqual(["core.span"]);
     expect(logs.filter((line) => line.msg === "tab line")).toHaveLength(2);
   });
 }

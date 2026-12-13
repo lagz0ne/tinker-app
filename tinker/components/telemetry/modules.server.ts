@@ -4,5 +4,9 @@ import { resource } from "@tinkered/core";
 export const workerThreads = resource({
   label: "module:node:worker_threads",
   target: "scope",
-  factory: () => import("node:worker_threads"),
+  factory: async () => {
+    const { Worker } = await import("node:worker_threads");
+
+    return { Worker };
+  },
 });

@@ -18,7 +18,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.29.1 my-app
+bunx degit lagz0ne/tinker-app#v0.30.0 my-app
 ```
 
 ## Run
@@ -718,6 +718,27 @@ depends: { tx: drizzlePg.tx },
 run: async ({ tx }, { input }) =>
   tx.insert(notes).values(input),
 ```
+
+A read:
+
+```ts
+depends: { db: drizzlePg.db },
+run: async ({ db }) =>
+  db.select().from(notes),
+```
+
+- Read on `db`. It takes no write turn, and
+  it sees committed rows only.
+- Write through `tx`.
+- In a request that wrote, read through
+  `tx`. `db` sees that write only after the
+  commit.
+- On SQLite, `db` is read-only on a file: a
+  write on it throws. `:memory:` has one
+  connection, so test a write path on a
+  file.
+- On Postgres, a write on `db` commits on
+  its own.
 
 Transactions follow Spring's propagation
 words, with a session as the boundary:

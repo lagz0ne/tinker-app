@@ -32,7 +32,7 @@ const migrations = tag<string | false>({
  * signal was built on the root itself: no call owns it, so it would never end. */
 const rootClosing = data<AbortSignal | undefined>({ initial: undefined });
 
-/** The shared db: reads and single statements outside a transaction. */
+/** The shared db: reads, and single statements that each commit on their own. */
 const db = resource({
   label: "drizzlePg.db",
   depends: { connection: driver },
