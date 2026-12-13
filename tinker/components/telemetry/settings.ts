@@ -22,6 +22,16 @@ export const logLevel = tag<Observe.Level>({
   parse: z.union([z.literal(20), z.literal(30), z.literal(40), z.literal(50)]),
 });
 
+/**
+ * The share of traces whose spans make records (ADR 0204). The default 1 sends every span. Its
+ * threshold is worked out once, in `spanSample`.
+ */
+export const sampleRatio = tag<number>({
+  label: "telemetry.sampleRatio",
+  default: 1,
+  parse: z.number().check(z.minimum(0), z.maximum(1)),
+});
+
 export const spanHistory = tag<number>({
   label: "telemetry.spanHistory",
   default: 80,

@@ -1,8 +1,9 @@
-import { namespace, operation } from "@tinkered/core";
+import { namespace, operation, resource } from "@tinkered/core";
 import type { Observe } from "@tinkered/core";
 import type { z } from "zod/mini";
 
 import type { span, logRecord, telemetryBatch } from "./records.server";
+import { sampleRatio } from "./settings";
 
 export declare namespace Telemetry {
   type Span = z.infer<typeof span>;
@@ -14,9 +15,15 @@ export declare namespace Telemetry {
     | { kind: "failed"; failure: string }
   );
   type SpanBody = Omit<Span, "side">;
-  /** Retained JSON is owned by the queue until storage accepts it. */
+  /** Retained JSON is owned by the queue until storage accepts or refuses it. */
   type Record = { kind: "trace" | "log"; side: Side; json: string; bytes: number };
-  type Delivery = { traces: boolean; logs: boolean };
+  /**
+   * One kind's answer to a send, by the OTLP/HTTP failure rule: any 2xx is accepted; 408, 429,
+   * 502, 503, 504 or no answer at all is retry; any other status is refused. `wait` is the
+   * response's `Retry-After` in ms, when it had a readable one.
+   */
+  type Answer = { kind: "accepted" | "refused" } | { kind: "retry"; wait: number | undefined };
+  type Delivery = { traces: Answer; logs: Answer };
   /** The span fields OTLP needs: a Core span fits, and so does one read back from a worker line. */
   type SpanFields = Pick<
     Observe.Span,
@@ -111,7 +118,7 @@ export const encodeValue = operation({
 export const spanBody = operation({
   label: "telemetry.spanBody",
   depends: { encodeValue },
-  // Trusted: only the exporter calls it, with a Core span or a worker line it already read.
+  /** Trusted: only the exporter calls it, with a Core span or a worker line it already read. */
   input: (raw: unknown) => raw as { span: Telemetry.SpanFields; encoded: boolean },
   run: ({ encodeValue }, ctx): Telemetry.SpanBody => {
     const { span, encoded } = ctx.input;
@@ -159,6 +166,44 @@ export const spanBody = operation({
         span.status === "failed"
           ? { code: 2, message: String(span.error).slice(0, 2048) }
           : { code: 1 },
+    };
+  },
+});
+
+/**
+ * Which spans make records (ADR 0204), as OpenTelemetry's `ProbabilitySampler` decides: R is the
+ * 56 rightmost bits of the trace id, T is `(1 - sampleRatio) * 2 ** 56`, and a span is kept when
+ * R >= T. So each span of a trace gets the same choice, on every side with the same ratio.
+ */
+export const spanSample = resource({
+  label: "telemetry.spanSample",
+  depends: { ratio: sampleRatio },
+  factory: ({ ratio }) => {
+    /** A whole number, at most 2 ** 56: `1 - ratio` is a multiple of 2 ** -53. */
+    const threshold = (1 - ratio) * 2 ** 56;
+    const high = Math.floor(threshold / 2 ** 28);
+    const low = threshold - high * 2 ** 28;
+
+    return {
+      /**
+       * A failed span is always kept; the remote `sampled` hint is not read. R has 56 bits and a
+       * number holds 53, so R and T are compared in two 28-bit halves of 7 hex digits each:
+       * exact, with no string or `BigInt` per span. `code & 15` is a digit's value, plus 9 for
+       * a letter. At ratio 1 the id is not read.
+       */
+      keeps(span: Pick<Observe.Span, "traceId" | "status">) {
+        if (ratio === 1 || span.status === "failed") return true;
+
+        let first = 0;
+        let second = 0;
+        for (let index = 18; index < 32; index++) {
+          const code = span.traceId.charCodeAt(index);
+          const digit = (code & 15) + (code > 57 ? 9 : 0);
+          if (index < 25) first = first * 16 + digit;
+          else second = second * 16 + digit;
+        }
+        return first > high || (first === high && second >= low);
+      },
     };
   },
 });

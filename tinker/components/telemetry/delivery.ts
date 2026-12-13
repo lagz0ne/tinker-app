@@ -5,6 +5,16 @@ import { httpBackend } from "~/components/http";
 import type { Telemetry } from "./records";
 import { logsUrl, telemetryService, telemetrySide, tracesUrl } from "./settings";
 
+const accepted: Telemetry.Answer = { kind: "accepted" };
+const refused: Telemetry.Answer = { kind: "refused" };
+const unanswered: Telemetry.Answer = { kind: "retry", wait: undefined };
+
+/** The statuses OTLP/HTTP lets a client send again; any other failure status is final. */
+const retryable = [408, 429, 502, 503, 504];
+
+/** `Retry-After` as a count of seconds; any other value is read as an HTTP date. */
+const seconds = /^\d+$/;
+
 /** Sends cached JSON without observing its own HTTP requests (ADR 0102). */
 export const delivery = resource({
   label: "telemetry.delivery",
@@ -29,7 +39,23 @@ export const delivery = resource({
       logs.searchParams.set("_stream_fields", "service,side");
     }
 
-    return {
+    const owned = {
+      /**
+       * Reads one response by the OTLP/HTTP rule. A `Retry-After` date counts from the scope's
+       * clock; the queue waits at least its backoff step, whatever the header says.
+       */
+      readAnswer(response: Response): Telemetry.Answer {
+        if (response.ok) return accepted;
+        if (!retryable.includes(response.status)) return refused;
+
+        const header = response.headers.get("retry-after")?.trim();
+        if (!header) return unanswered;
+        const wait = seconds.test(header)
+          ? Number(header) * 1000
+          : Date.parse(header) - ctx.clock.currentTimeMillis();
+        return { kind: "retry", wait: Number.isNaN(wait) ? undefined : Math.max(wait, 0) };
+      },
+      /** Each kind's answer; a kind with no records is accepted without a request. */
       async send(records: Telemetry.Record[], signal: AbortSignal): Promise<Telemetry.Delivery> {
         const browser = side === "browser";
         let batches: { url: string; body: string | undefined; contentType: string }[];
@@ -81,9 +107,9 @@ export const delivery = resource({
           ];
         }
 
-        const accepted = await Promise.all(
+        const [first, second] = await Promise.all(
           batches.map(async ({ url, body, contentType }) => {
-            if (body === undefined) return true;
+            if (body === undefined) return accepted;
             try {
               const response = await backend(url, {
                 method: "POST",
@@ -94,14 +120,15 @@ export const delivery = resource({
                 ...(browser ? { credentials: "same-origin", keepalive: true } : {}),
               });
               await response.body?.cancel();
-              return response.ok;
+              return owned.readAnswer(response);
             } catch {
-              return false;
+              return unanswered;
             }
           }),
         );
-        return { traces: accepted[0]!, logs: browser ? accepted[0]! : accepted[1]! };
+        return { traces: first!, logs: browser ? first! : second! };
       },
     };
+    return owned;
   },
 });

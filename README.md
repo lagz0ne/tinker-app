@@ -18,7 +18,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.30.0 my-app
+bunx degit lagz0ne/tinker-app#v0.30.1 my-app
 ```
 
 ## Run
@@ -825,6 +825,20 @@ words, with a session as the boundary:
   capsules. The tab's batch route runs quiet
   (`routes.ns`): taking a batch makes no span
   or log line, a refused one included.
+  A send the collector did not take is tried
+  again as OTLP says. After 408, 429, 502,
+  503, 504 or no answer the queue waits 1 s,
+  then twice as long each time, up to 60 s.
+  A longer `Retry-After` is honoured, up to
+  60 s. A batch refused with any other status
+  is dropped and counted in `dropped`.
+  `sampleRatio` (0 to 1, default 1) on a
+  telemetry capsule sends that share of the
+  traces. The choice comes from the trace id,
+  as in OpenTelemetry's `ProbabilitySampler`,
+  so a trace is kept whole. A span that
+  failed is always sent. Each log line is
+  sent.
 - `tinker/components/drizzle-pg`,
   `drizzle-sqlite`: the Drizzle facades.
 - `tinker/components/pglite`: the test

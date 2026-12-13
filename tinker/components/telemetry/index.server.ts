@@ -9,6 +9,7 @@ import { quiet } from "./records";
 import {
   logLevel,
   logsUrl,
+  sampleRatio,
   spanHistory,
   telemetryService,
   telemetrySide,
@@ -29,7 +30,12 @@ const sends = {
   console: consoleOutput,
 } as const;
 
-const records = { level: logLevel, history: spanHistory, origin: telemetryOrigin } as const;
+const records = {
+  level: logLevel,
+  history: spanHistory,
+  sampleRatio,
+  origin: telemetryOrigin,
+} as const;
 
 /**
  * The server's telemetry. Each is the sink of its own root: list it first, so it closes last.

@@ -3,7 +3,7 @@ import type { Capsule, Observe } from "@tinkered/core";
 
 import { logConsole } from "./console";
 import { queue } from "./queue";
-import { encodeValue, quiet, spanBody } from "./records";
+import { encodeValue, quiet, spanBody, spanSample } from "./records";
 import type { Telemetry } from "./records";
 import { logLevel, logSpans, spanHistory, telemetryService, telemetrySide } from "./settings";
 
@@ -67,16 +67,19 @@ export const observer = resource({
     history: spanHistory,
     show: logConsole,
     spans: logSpans,
+    sample: spanSample,
     encodeValue,
     spanBody,
   },
   factory: (
-    { queue, service, side, level, history, show, spans, encodeValue, spanBody },
+    { queue, service, side, level, history, show, spans, sample, encodeValue, spanBody },
     ctx,
   ): Observe.Config => ({
     history,
     level,
     export(span) {
+      if (!sample.keeps(span)) return;
+
       queue.add("trace", side, spanBody.run({ input: { span, encoded: false }, ns: quiet }));
 
       const record: Telemetry.Log = {

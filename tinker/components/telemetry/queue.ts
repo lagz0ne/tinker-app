@@ -8,7 +8,10 @@ import { exportHealth } from "./health";
 import type { Telemetry } from "./records";
 import { telemetrySide } from "./settings";
 
-/** Retains failed records within count and byte bounds; this resource owns every promise. */
+/**
+ * Retains records within count and byte bounds; this resource owns every promise. It retries as
+ * OTLP/HTTP and the OTel exporters do: after a retry answer no send starts until the wait ends.
+ */
 export const queue = resource({
   label: "telemetry.queue",
   target: "scope",
@@ -42,7 +45,12 @@ export const queue = resource({
     const stopRequests = new AbortController();
     let state: "open" | "closing" | "closed" = "open";
     let publishing = true;
+    /** The last send got a retry answer: its records wait at the head of the queue. */
     let failed = false;
+    /** When the wait after a retry answer ends, on `ctx.clock`. */
+    let retryAt = 0;
+    /** The backoff step: 1 s, twice as long at each retry answer, at most 60 s. */
+    let step = 1000;
     let healthDue = false;
 
     /**
@@ -132,17 +140,23 @@ export const queue = resource({
           healthDue = true;
           queueMicrotask(publishHealth);
         }
-        if (state === "open" && (records.length >= 64 || queueBytes >= batchLimit)) {
+        if (
+          state === "open" &&
+          (records.length >= 64 || queueBytes >= batchLimit) &&
+          !owned.waiting()
+        ) {
           draining = true;
           pending ??= owned.flush();
         }
       },
+      /** Every second, or when a retry's wait ends if that is later. */
       start(flush: () => Promise<void>) {
         if (side !== "ssr") {
           timer = Promise.resolve().then(async () => {
             while (!stopTimer.signal.aborted) {
+              const left = retryAt - ctx.clock.currentTimeMillis();
               try {
-                await ctx.clock.sleep(1000, stopTimer.signal);
+                await ctx.clock.sleep(failed && left > 0 ? left : 1000, stopTimer.signal);
               } catch (error) {
                 if (!stopTimer.signal.aborted) throw error;
                 return;
@@ -163,8 +177,9 @@ export const queue = resource({
         }
         return retained;
       },
+      /** Sends nothing while a retry's wait runs; a close still makes its last try. */
       flush(): Promise<void> {
-        if (!records.length && !pending) {
+        if ((!records.length || (state === "open" && owned.waiting())) && !pending) {
           owned.flushConsole();
           return Promise.resolve();
         }
@@ -207,13 +222,9 @@ export const queue = resource({
           await alarm;
         }
 
-        const accepted = new Set(
-          retained.filter((record) => (record.kind === "trace" ? result.traces : result.logs)),
-        );
-        records = records.filter((record) => !accepted.has(record));
-        for (const record of accepted) queueBytes -= record.bytes;
+        owned.release(retained, result);
+        owned.backoff(result);
 
-        failed = !result.traces || !result.logs;
         if (publishing) {
           health.set(
             !failed
@@ -230,6 +241,44 @@ export const queue = resource({
                 },
           );
         }
+      },
+      /** Takes the records a kind answered out of the queue; refused ones count in `dropped`. */
+      release(retained: Telemetry.Record[], result: Telemetry.Delivery) {
+        const answered = new Set<Telemetry.Record>();
+        for (const record of retained) {
+          const answer = record.kind === "trace" ? result.traces : result.logs;
+          if (answer.kind === "retry") continue;
+          answered.add(record);
+          queueBytes -= record.bytes;
+          if (answer.kind === "refused") dropped++;
+        }
+        records = records.filter((record) => !answered.has(record));
+      },
+      /** Read only once a send is due, so the clock costs a span nothing while sends go through. */
+      waiting() {
+        return failed && ctx.clock.currentTimeMillis() < retryAt;
+      },
+      /**
+       * Sets the wait after a retry answer: the step with jitter (half the step to all of it), or
+       * the longest `Retry-After` when that is longer; at most 60 s. A floor of the step keeps a
+       * `Retry-After` of 0 or a past date from sending back to back, as OTel's Go exporter does
+       * ("the greater of the backoff or throttle delay"). No retry answer resets the step.
+       */
+      backoff(result: Telemetry.Delivery) {
+        const answers = [result.traces, result.logs];
+        failed = answers.some((answer) => answer.kind === "retry");
+        if (!failed) {
+          step = 1000;
+          return;
+        }
+
+        const jittered = step / 2 + (ctx.random.next() * step) / 2;
+        const wait = Math.max(
+          jittered,
+          ...answers.map((answer) => (answer.kind === "retry" ? (answer.wait ?? 0) : 0)),
+        );
+        retryAt = ctx.clock.currentTimeMillis() + Math.min(wait, 60_000);
+        step = Math.min(step * 2, 60_000);
       },
       /** The extension can write final data; a forced defer runs after its data owner is sealed. */
       async close(publishFinal: boolean) {

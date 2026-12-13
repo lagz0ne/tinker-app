@@ -71,7 +71,9 @@ gets the same text.
 
 Where ours is simpler:
 
-- One exporter, one storage pair, no sampling.
+- One exporter, one storage pair.
+- Sampling is one ratio by trace id
+  (`sampleRatio`), with no sampler type.
 - The worker runs the same queue resource the
   browser and the tests use.
 - The line is our own small JSON array, not a

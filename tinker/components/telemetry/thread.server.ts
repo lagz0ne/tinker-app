@@ -8,7 +8,7 @@ import { consoleOutput } from "./console";
 import { exportHealth } from "./health";
 import { telemetryRoute } from "./ingest.server";
 import { workerThreads } from "./modules.server";
-import { encodeValue, quiet } from "./records";
+import { encodeValue, quiet, spanSample } from "./records";
 import type { Telemetry } from "./records";
 import {
   logLevel,
@@ -310,13 +310,16 @@ export const threadObserver = resource({
     side: telemetrySide,
     level: logLevel,
     history: spanHistory,
+    sample: spanSample,
     encodeValue,
   },
-  factory: ({ thread, side, level, history, encodeValue }, ctx): Observe.Config => {
+  factory: ({ thread, side, level, history, sample, encodeValue }, ctx): Observe.Config => {
     const owned = {
       history,
       level,
       export(span: Observe.Span) {
+        if (!sample.keeps(span)) return;
+
         const time = ctx.clock.currentTimeMillis();
         if (owned.plainSpan(span)) {
           try {
