@@ -235,7 +235,7 @@ for (const [name, open] of Object.entries(sinks)) {
     const consoleIds = [kept, notKept].filter((id) => printed.some((text) => text.includes(id)));
     expect({ traces, lines, consoleIds }).toEqual({
       traces: [kept],
-      lines: [kept],
+      lines: name === "tab" ? [] : [kept],
       consoleIds: [kept],
     });
   });

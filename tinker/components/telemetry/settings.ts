@@ -32,6 +32,28 @@ export const sampleRatio = tag<number>({
   parse: z.number().check(z.minimum(0), z.maximum(1)),
 });
 
+/**
+ * Calls the listener when the page is hidden, until `stop` aborts (ADR 0206 d5, d6). The default
+ * listens to the real page: `visibilitychange` on `document` when `visibilityState` is
+ * `hidden`, and `pagehide`, which the browser fires on `window`, not on `document`. With no
+ * `document` (a server, a worker) it does nothing. An effect default on the seam (ADR 0113).
+ */
+export const pageHide = tag<(listener: () => void, stop: AbortSignal) => void>({
+  label: "telemetry.pageHide",
+  default: (listener, stop) => {
+    if (typeof document === "undefined") return;
+
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "hidden") listener();
+      },
+      { signal: stop },
+    );
+    window.addEventListener("pagehide", listener, { signal: stop });
+  },
+});
+
 export const spanHistory = tag<number>({
   label: "telemetry.spanHistory",
   default: 80,

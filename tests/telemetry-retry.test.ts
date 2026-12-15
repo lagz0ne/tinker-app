@@ -57,8 +57,9 @@ const open = (clock: ReturnType<typeof makeTestClock>, config = sends) =>
   }).ready;
 
 /**
- * Runs `count` operations; each closes one span, which queues two records: the span and its log
- * line. Then it gives queued work one turn, so a send those records start has begun.
+ * Runs `count` operations; each closes one span, which queues two records on a server side, the
+ * span and its log line, and one in a tab (ADR 0206 d8). Then it gives queued work one turn, so a
+ * send those records start has begun.
  */
 const spans = async (app: Scope.Handle, count: number, op = step) => {
   for (let index = 0; index < count; index++) app.run(op, { input: index });
@@ -354,7 +355,7 @@ test("tab: the route's 503 holds the tab's next send until the wait ends (#124)"
     capsules: [tab.browser({ service: "tab" })],
   }).ready;
   const health = app.controller(exportHealth);
-  await spans(app, 32);
+  await spans(app, 64);
   await expect.poll(() => health.get().kind).toBe("failed");
 
   clock.advance(499);

@@ -18,7 +18,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.30.1 my-app
+bunx degit lagz0ne/tinker-app#v0.30.2 my-app
 ```
 
 ## Run
@@ -839,6 +839,14 @@ words, with a session as the boundary:
   so a trace is kept whole. A span that
   failed is always sent. Each log line is
   sent.
+  In a tab the queue sends every 5 s, and at
+  once while a full batch waits: 64 records
+  or 32,000 B. When the page is hidden it
+  sends all it holds. `hide` on
+  `telemetry.browser` says when that is; set
+  it to listen to something else. A tab's
+  span makes one record, the span: the tab
+  sends no `core.span` log line.
 - `tinker/components/drizzle-pg`,
   `drizzle-sqlite`: the Drizzle facades.
 - `tinker/components/pglite`: the test
