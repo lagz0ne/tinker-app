@@ -42,8 +42,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Bun from npm: setup-bun needs `unzip`, and the image has none. npm is in the image.
-      - name: Bun 1.4.4
-        run: npm install --global --allow-scripts=bun bun@1.4.4
+      - name: Bun 1.5.0
+        run: npm install --global --allow-scripts=bun bun@1.5.0
       - run: bun install --frozen-lockfile
       # Fails here, with one clear line, when the image tag and package.json name two versions.
       - name: The image has the browser this Playwright wants

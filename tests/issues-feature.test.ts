@@ -356,3 +356,10 @@ test("one move: one trace from tab A to the server's send; tab B's ask links to 
     "ws.serve",
   ]);
 });
+
+test("a tab sends `who` in its meta only once it signs in", async () => {
+  const guest = await open("");
+  expect(await guest.run(whoMeta)).toEqual({});
+  guest.run(signIn, { input: { name: "dee" } });
+  expect(await guest.run(whoMeta)).toEqual({ who: "dee" });
+});

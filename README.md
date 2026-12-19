@@ -8,6 +8,11 @@ Bun is the one runtime. Vite runs on it too
 (`bun --bun vp`). No Node is needed: CI runs
 every gate with `node` on the path set to fail.
 
+Versions:
+
+- Bun 1.5.0 (CI installs it from npm).
+- `@tinkered/*` 0.49.
+
 ## Start an app
 
 ```bash
@@ -18,7 +23,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.30.2 my-app
+bunx degit lagz0ne/tinker-app#v0.31.0 my-app
 ```
 
 ## Run
@@ -876,6 +881,10 @@ any more.
   in `router-core`), so HMR is off. Reload the tab
   after an edit.
 - No server render.
+- Bun 1.5 runs `Bun.serve` in production mode
+  unless told. `cmds/server.ts` passes
+  `development` from `NODE_ENV`, so `dev` keeps
+  the dev mode.
 - The tab does not check a reply's shape.
 
 ## Releases
