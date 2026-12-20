@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ws } from "@tinkered/bun/client";
+import { http, ws } from "@tinkered/bun/client";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import type { Subprocess } from "bun";
@@ -85,18 +85,19 @@ test("the binary serves the page, its files and rpc, and sends traces from its w
   expect(links.length).toBeGreaterThan(0);
   for (const link of links) expect((await fetch(new URL(link, url))).status).toBe(200);
 
-  // rpc over the socket, as a tab calls it.
-  const tab = await createScope({
-    capsules: [
-      exits({ file: process.env.TINKER_EXITS }),
-      ws.client({ url: `ws://${url.host}/rpc` }),
-      greet.api({ remote: ws.client }),
-    ],
-  }).ready;
-  expect(await tab.run(greet.api.greet, { input: { name: "bin" } })).toMatchObject({
-    text: expect.stringContaining("bin"),
-  });
-  await tab.close();
+  // rpc on one path, both wires: a POST, as a tab calls the greeting, and the socket.
+  for (const wire of [
+    [http.client({ url: `http://${url.host}/rpc` }), greet.api({ remote: http.client })],
+    [ws.client({ url: `ws://${url.host}/rpc` }), greet.api({ remote: ws.client })],
+  ]) {
+    const tab = await createScope({
+      capsules: [exits({ file: process.env.TINKER_EXITS }), ...wire],
+    }).ready;
+    expect(await tab.run(greet.api.greet, { input: { name: "bin" } })).toMatchObject({
+      text: expect.stringContaining("bin"),
+    });
+    await tab.close();
+  }
 
   // A stop flushes the worker: its traces reach the collector.
   child.kill("SIGTERM");

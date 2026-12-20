@@ -74,6 +74,19 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
   expect(await greetOver(started, "https://evil.example")).not.toContain("Hello");
 });
 
+test("PUBLIC_ORIGIN reaches HTTP rpc: a POST from the public origin is answered (ADR 0215)", async () => {
+  const greetPost = (origin: string) =>
+    fetch(new URL("/rpc/greet", urlOf(started)), {
+      method: "POST",
+      headers: { origin, "x-meta": "{}", "content-type": "application/json" },
+      body: JSON.stringify({ name: "Duke" }),
+    });
+
+  const own = await greetPost("https://app.example");
+  expect(await own.json()).toEqual({ ok: true, value: { text: "Hello, Duke." } });
+  expect((await greetPost("https://evil.example")).status).toBe(403);
+});
+
 test("PUBLIC_ORIGIN reaches telemetry: a tab batch from the public origin is taken", async () => {
   const reply = await proxied("/api/telemetry", { logs: [], traces: [] });
 

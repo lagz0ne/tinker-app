@@ -11,7 +11,7 @@ every gate with `node` on the path set to fail.
 Versions:
 
 - Bun 1.5.0 (CI installs it from npm).
-- `@tinkered/*` 0.49.
+- `@tinkered/*` 0.50.
 
 ## Start an app
 
@@ -23,7 +23,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.31.0 my-app
+bunx degit lagz0ne/tinker-app#v0.32.0 my-app
 ```
 
 ## Run
@@ -318,7 +318,7 @@ issues.board({
 });
 ```
 
-## rpc and remote data: one transport
+## rpc and remote data: two wires, one path
 
 The decision: `docs/decisions/remote-data-and-rpc.md`.
 The client and the server run the same handle.
@@ -327,10 +327,23 @@ The client and the server run the same handle.
   `greetApi = rpc({ greet: {...} })`.
   A key has an `input` and an `output` shape.
 - `src/greet/greet.server.ts`: the work.
-- `cmds/server.ts`: `greet.api({ implement })`,
-  and `ws.server({ path: "/rpc", services })`.
-- `cmds/browser.tsx`: `ws.client({ url })`,
-  and `greet.api({ remote: ws.client })`.
+- `cmds/server.ts`: `greet.api({ implement })`;
+  `http.server({ path: "/rpc", services })`
+  owns the path and the routes, and
+  `ws.server({ server: rpc })` attaches the
+  socket to it (ADR 0215).
+- `cmds/browser.tsx` picks the wire per
+  feature:
+  - `greet.api({ remote: http.client })`: the
+    greeting is for a guest, one POST. The
+    home page opens no socket.
+  - todo and issues read live parts:
+    `ws.client`. The socket opens at its
+    first message.
+- Measured on the built server: `/` opens 0
+  sockets, `/todo` opens 1.
+- An HTTP call needs `x-meta`, and a POST from
+  a foreign `Origin` gets 403.
 - A key with no implementation fails start
   with `MissingConfig`.
 - A failure is a fault from a fixed set:
@@ -362,7 +375,7 @@ The client and the server run the same handle.
 
 ### The layers
 
-- transport: text (`ws`, `memory`).
+- transport: text (`http`, `ws`, `memory`).
 - protocol: codec, envelope, faults, the
   lifecycle's hooks. Shared code, not a
   capsule.

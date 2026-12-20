@@ -1,4 +1,4 @@
-import { serve, ws } from "@tinkered/bun";
+import { http, serve, ws } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 
 import { defineMain } from "~/base/main";
@@ -45,11 +45,14 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       ? telemetry.thread({ ...sends, worker: new URL("./telemetry-worker.js", import.meta.url) })
       : telemetry.server(sends);
 
-  const socket = ws.server({
+  // One rpc path, two wires (ADR 0215): HTTP owns the path and the routes, and the socket
+  // attaches to it. A tab picks the wire per feature.
+  const rpc = http.server({
     path: "/rpc",
     services: [greet.api, todo.board, todo.api, issues.board, issues.api],
     origin,
   });
+  const socket = ws.server({ server: rpc });
   const table = routes({
     stop: signal,
     table: {
@@ -64,7 +67,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         port: Number({ ...defaults, ...env }.PORT),
         pages,
         websocket: socket,
-        handlers: [table],
+        handlers: [rpc, table],
         development: env.NODE_ENV !== "production",
         stdout,
       }),
@@ -76,6 +79,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The issue board: each part goes to its team's members; every call needs a viewer.
       issues.board({ serve: true, onStart: [demoSignIn, membersOnly] }),
       issues.api({ implement: issueOps, onStart: [demoSignIn] }),
+      rpc,
       socket,
       table,
     ],

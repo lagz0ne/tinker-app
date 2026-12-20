@@ -31,4 +31,4 @@ capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalid
 capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 outside . files{1} lines{100}
 outside scripts files{5} lines{101}
-outside tests files{46} lines{6123}
+outside tests files{46} lines{6135}
