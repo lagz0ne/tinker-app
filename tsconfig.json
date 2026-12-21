@@ -15,5 +15,6 @@
     "types": ["bun"],
     "paths": { "~/*": ["./tinker/*"], "@/*": ["./src/*"] }
   },
-  "include": ["src", "cmds", "tinker", "tests", "scripts"]
+  "include": ["src", "cmds", "tinker", "tests", "scripts"],
+  "contentMappers": [{ "package": "reylo" }]
 }

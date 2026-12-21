@@ -27,18 +27,6 @@ jobs:
     # version in package.json: move both in one commit.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
-    # A real Postgres for the Bun.sql driver tests.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        options: >-
-          --health-cmd pg_isready --health-interval 2s
-          --health-timeout 5s --health-retries 20
-    env:
-      # A job in a container reaches a service by its name, with no port map.
-      PG_URL: postgres://postgres:postgres@postgres:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # Bun from npm: setup-bun needs `unzip`, and the image has none. npm is in the image.
@@ -48,6 +36,15 @@ jobs:
       # Fails here, with one clear line, when the image tag and package.json name two versions.
       - name: The image has the browser this Playwright wants
         run: test -x "$(bun -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')"
+      # Reylo types each .sql file from a dev database: make it from reylo/migrations first.
+      - run: bun run db:dev
+      # The queries capsules are written from the .sql files: they must match them.
+      # (The image has no git, so the check keeps a copy and compares.)
+      - name: Generated queries are current
+        run: |
+          mkdir -p "$RUNNER_TEMP/was" && cp -r src "$RUNNER_TEMP/was/"
+          bun run db:generate
+          diff -r "$RUNNER_TEMP/was/src" src
       # No plain helper functions: every named function is an operation.
       # `tinker check` runs on Node (tinkered ADR 0190), so this step comes before the block.
       - run: bun run check:plain

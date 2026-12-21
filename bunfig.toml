@@ -1,0 +1,2 @@
+# `.sql` imports on the Bun runtime: the dev server and the scripts.
+preload = ["reylo/register"]

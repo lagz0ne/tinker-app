@@ -680,83 +680,109 @@ The client sends a W3C `traceparent` in each
 message's meta, so the server's span is the
 child of the client's `ws.send` span.
 
-## Database: Drizzle
+## Database: Reylo
 
-Off by default. Two capsules per database:
-a driver owns the client, a facade gives
-Drizzle to your operations. Bun first.
+Plain SQL files, typed by Reylo from a live
+dev database (TypeScript 7.1 content
+mappers). Three capsules, bottom to top:
 
-- `drizzlePg`: Postgres dialect. Drivers:
-  `bunSql` from `@tinkered/bun/sql` (Bun.SQL),
-  `pglite` (tests).
-- `drizzleSqlite`: SQLite dialect. Driver:
-  `bunSqlite` from `@tinkered/bun/sqlite`.
-- The facade exports `db`, `tx`, `migrate`.
-- Start runs `migrate` from the drizzle-kit
-  folder (default `drizzle/pg`).
-- No driver: a type error, and `MissingConfig`
-  when the root starts.
+```text
+driver      bunSqlite / nodeSqlite
+  -> queries  notesSql({ db, tx })
+  -> feature  notes()
+```
 
-In `cmds/server.ts`:
+- A driver capsule owns the client. Each
+  one exports `db`, `tx` and `migrate`:
+  - `bunSqlite`: `bun:sqlite`.
+  - `nodeSqlite`: `node:sqlite`.
+- Start runs Reylo Migrate on the writer,
+  before the later capsules start.
+- A queries capsule is written for you, one
+  per `queries/` folder, one operation per
+  `.sql` file. It takes the driver's `db`
+  and `tx` in two slots.
+- A query that writes runs on `tx`; a read
+  runs on `db`.
+- Its input check comes from the column:
+  an `integer` param is `z.int()`.
+
+In a cmd:
 
 ```ts
+const sqlite = bunSqlite({ file: "app.db" });
 capsules: [
-  bunSql({ url: new URL(env.DATABASE_URL) }),
-  drizzlePg({ driver: bunSql.connection }),
-  // ...rpc, routes
+  sqlite,
+  notesSql({ db: sqlite.db, tx: sqlite.tx }),
+  notes(),
 ],
 ```
 
 In a test, swap the driver:
+`nodeSqlite({ file })`, or `bunSqlite()` for
+`:memory:`. The queries never change.
 
-```ts
-capsules: [
-  pglite(),
-  drizzlePg({ driver: pglite.connection }),
-],
+A query, `src/notes/queries/vote_note.sql`:
+
+```sql
+update notes set votes = votes + 1
+where id = :id
+returning id, votes
 ```
 
-An operation:
+An operation calls it:
 
 ```ts
-depends: { tx: drizzlePg.tx },
-run: async ({ tx }, { input }) =>
-  tx.insert(notes).values(input),
+depends: { vote: notesSql.voteNote },
+run: async ({ vote }, { input }) => {
+  const row = await vote.run({ input });
+  if (!row) return { kind: "gone" as const };
+  return { kind: "voted" as const };
+},
 ```
 
-A read:
+- The row type comes from the database:
+  `{ id: number; votes: number } | null`.
+- A wrong column fails the type check at
+  its line in the `.sql` file.
 
-```ts
-depends: { db: drizzlePg.db },
-run: async ({ db }) =>
-  db.select().from(notes),
-```
+The dialect is checked twice:
+
+- Types: a slot takes `{ dialect: "sqlite" }`
+  only, so a Postgres driver is a type
+  error.
+- Start: the queries capsule asks each slot
+  for its dialect, then runs a statement
+  only SQLite runs. A wrong client fails
+  start with `DriverDialect`.
+
+Read and write:
 
 - Read on `db`. It takes no write turn, and
   it sees committed rows only.
-- Write through `tx`.
 - In a request that wrote, read through
   `tx`. `db` sees that write only after the
   commit.
-- On SQLite, `db` is read-only on a file: a
+- On a file, `db` is a read-only reader: a
   write on it throws. `:memory:` has one
   connection, so test a write path on a
   file.
-- On Postgres, a write on `db` commits on
-  its own.
+- Make tables `strict`: SQLite then refuses
+  a value of the wrong kind, as `'abc'` in
+  an `integer` column.
 
 Transactions follow Spring's propagation
 words, with a session as the boundary:
 
-- **Join** (default): depend on `tx`. Every
+- **Join** (default): an op on `tx`. Every
   op and subflow in one session shares one
   transaction.
 - **Own**: run a subflow with `signal`. It
   gets its own session, so its own
   transaction. It commits even if the
   caller fails later. The caller must not
-  depend on `tx` itself (SQLite and PGlite
-  have one writer: that would wait forever).
+  hold `tx` itself (SQLite has one writer:
+  that would wait forever).
 - **Boundary**: a transaction needs a
   session that a call owns: a request, an
   rpc call, a call with `signal` or `tags`,
@@ -767,24 +793,26 @@ words, with a session as the boundary:
   a failure rolls back. A forced close
   rolls back; a graceful close commits.
 
-- Pick one dialect: a Drizzle schema is
-  `pgTable` or `sqliteTable`, not both.
-  Auto migration (dev):
+Change the schema:
 
-- Add `drizzle.config.ts` at the app root.
-  More than one dialect:
-  `drizzle.<name>.config.ts`.
-- `bun run dev` runs `bun run db:generate`
-  first: drizzle-kit writes a migration when
-  the schema changed, and nothing when not.
-- Start then applies it. So does prod, from
-  the same files. Commit them.
-- No config: no database, the step does
-  nothing.
-- A schema edit while dev runs needs a dev
-  restart (or `bun run db:generate`).
-- A rename makes drizzle-kit ask you in the
-  terminal: rename, or drop and add.
+1. Edit `reylo/schema.sql`.
+2. `bunx reylo migrate new <name>` writes
+   the migration. Commit it.
+3. `bun run db:dev` applies it to `dev.db`,
+   the database the types come from.
+   `bun run dev` runs it first.
+4. Add or edit a `.sql` file, then
+   `bun run db:generate`. Commit the
+   `index.gen.server.ts` it writes. CI
+   fails when it is out of date.
+
+- Start applies the migrations in dev and
+  in prod, from the same files.
+- `bun run build:server` bundles the
+  queries and the migrations into the
+  binary (`scripts/build-server.ts`).
+- The type check needs the dev database:
+  run `bun run db:dev` once after a clone.
 
 ## Where things are
 
@@ -852,20 +880,21 @@ words, with a session as the boundary:
   it to listen to something else. A tab's
   span makes one record, the span: the tab
   sends no `core.span` log line.
-- `tinker/components/drizzle-pg`,
-  `drizzle-sqlite`: the Drizzle facades.
-- `tinker/components/pglite`: the test
-  driver. The Bun drivers are in
-  `@tinkered/bun/sql` and `@tinkered/bun/sqlite`.
-- `scripts/`: `check-client`.
+- `tinker/components/bun-sqlite`,
+  `node-sqlite`: the SQLite driver capsules.
+- `reylo/`: the schema and its migrations.
+- `src/notes`: the database example: its
+  `.sql` files, the queries capsule written
+  from them, and the feature's operations.
+- `scripts/`: `check-client`, `sql-ops` (the
+  queries capsule writer), `build-server`.
 - `tests/`: test files for rpc, remote
   data, the transports, routes, trace, health,
-  drizzle and telemetry ingest,
+  notes (the database) and telemetry ingest,
   plus `tests/main-host.test.ts` (the
   host), `tests/server.test.ts` (the server
   command) and `tests/build-client.test.ts`
-  (the client build). The Bun.sql tests run
-  when `PG_URL` is set.
+  (the client build).
 - The idle test holds a stream quiet for 16 s.
   Bun checks idle timeouts about every 4 s, so
   a shorter gap passes without the fix.

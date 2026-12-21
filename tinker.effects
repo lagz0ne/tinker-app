@@ -14,6 +14,14 @@ issues.membersOnly refused writes{}
 issues.membersOnly value writes{}
 issues.signIn value writes{issues.me}
 issues.whoMeta value writes{}
+notes.add value writes{}
+notes.list value writes{}
+notes.sql.add_note value writes{}
+notes.sql.list_notes value writes{}
+notes.sql.probe value writes{}
+notes.sql.vote_note value writes{}
+notes.vote gone writes{}
+notes.vote voted writes{}
 team.add.do added writes{issues.members}
 team.add.do gone writes{}
 team.create.do created writes{issues.members}

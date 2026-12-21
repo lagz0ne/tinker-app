@@ -32,6 +32,8 @@ export declare namespace Errors {
 
     TransactionNotOpened: { label: string };
     TransactionNeedsSession: { label: string };
+    /** A queries capsule's slot holds a driver of another dialect (its start hook checks). */
+    DriverDialect: { capsule: string; slot: string; expected: string; found: string };
   };
   type Name = keyof Payloads;
   type Of<N extends Name> = Error & { kind: N; payload: Payloads[N] };

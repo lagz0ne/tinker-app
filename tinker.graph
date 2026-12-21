@@ -8,6 +8,13 @@ issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} us
 issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{} tree{?? issues.inTeam ?:} own{1} depth{1} reach{1} weight{1}
 issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
 issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
+notes.add exits{value} faults{} reads{} writes{} calls{notes.sql.add_note} uses{} tree{notes.sql.add_note} own{0} depth{0} reach{1} weight{0}
+notes.list exits{value} faults{} reads{} writes{} calls{notes.sql.list_notes} uses{} tree{notes.sql.list_notes} own{0} depth{0} reach{1} weight{0}
+notes.sql.add_note exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
+notes.sql.list_notes exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
+notes.sql.probe exits{value} faults{} reads{} writes{} calls{} uses{?} tree{for(if .then .then if)} own{5} depth{2} reach{0} weight{5}
+notes.sql.vote_note exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
+notes.vote exits{gone,voted} faults{} reads{} writes{} calls{notes.sql.vote_note} uses{} tree{notes.sql.vote_note if} own{1} depth{1} reach{1} weight{1}
 team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{} tree{issues.inTeam if} own{1} depth{1} reach{1} weight{1}
 team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
 todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -25,10 +32,13 @@ capsule issues exports{api=issues.api,board=issues.board} governs{} config{} hoo
 capsule issues.api exports{answer=rpc.answer,comment.add=issues.api/comment.add,issue.create=issues.api/issue.create,issue.move=issues.api/issue.move,stream=rpc.stream,team.add=issues.api/team.add,team.create=issues.api/team.create} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule issues.board exports{comments=issues.comments,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,issues=issues.list,members=issues.members,states=remoteData.states} governs{comments,issues,members} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule issues.board.wire exports{answer=remoteData.answer,comments.ask=issues.board.wire/comments.ask,comments=issues.board.wire/comments,issues.ask=issues.board.wire/issues.ask,issues=issues.board.wire/issues,members.ask=issues.board.wire/members.ask,members=issues.board.wire/members,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule notes exports{add=notes.add,list=notes.list,vote=notes.vote} governs{} config{} hooks{}
+capsule notes.sql exports{addNote=notes.sql.add_note,listNotes=notes.sql.list_notes,voteNote=notes.sql.vote_note} governs{} config{db,tx} hooks{start}
 capsule todo exports{api=todo.api,board=todo.board} governs{} config{} hooks{}
 capsule todo.api exports{answer=rpc.answer,stream=rpc.stream,todo.add=todo.api/todo.add,todo.remove=todo.api/todo.remove,todo.toggle=todo.api/todo.toggle} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,todos=todo.list} governs{todos} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-outside . files{1} lines{100}
-outside scripts files{5} lines{101}
-outside tests files{46} lines{6123}
+hook notes.sql#start reads{} writes{} runs{notes.sql.probe} wraps{} uses{}
+outside . files{1} lines{102}
+outside scripts files{6} lines{242}
+outside tests files{40} lines{5831}

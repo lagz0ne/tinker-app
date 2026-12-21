@@ -1,0 +1,5 @@
+# Reylo types each .sql file from a live dev database: `bun run db:dev` makes it from reylo/.
+direct_url: ${DATABASE_URL:-sqlite:./dev.db}
+generators:
+  # One capsule per queries folder: src/<feature>/queries/index.gen.server.ts.
+  ops: [bun, scripts/sql-ops.ts]

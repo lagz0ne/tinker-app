@@ -32,9 +32,7 @@ async function build() {
   expect(await client.exited).toBe(0);
 
   const pkg = await Bun.file(new URL("../package.json", import.meta.url)).json();
-  const script = String(pkg.scripts["build:server"])
-    .replace(/--outfile \S+/, `--outfile ${join(out, "server")}`)
-    .replace(/--metafile=\S+/, `--metafile=${join(out, "meta.json")}`);
+  const script = `${String(pkg.scripts["build:server"])} ${out}`;
   const made = Bun.spawn(["sh", "-c", script], {
     cwd: new URL("..", import.meta.url).pathname,
     stdout: "ignore",

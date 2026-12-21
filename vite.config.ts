@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { gates } from "@tinkered/cli/config";
 import { pageGuard } from "@tinkered/cli/vite";
 import react from "@vitejs/plugin-react";
+import reylo from "reylo/vite";
 import { defineConfig } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
@@ -31,6 +32,7 @@ export default defineConfig({
     projects: [
       {
         // The server half and the scripts, on the Bun runtime (`bun --bun vp test`).
+        plugins: [reylo()],
         resolve: { alias },
         test: {
           name: "server",

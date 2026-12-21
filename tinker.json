@@ -22,5 +22,6 @@
       }
     }
   },
-  "tests": "bun run test"
+  "tests": "bun run test",
+  "runExternalCode": true
 }
