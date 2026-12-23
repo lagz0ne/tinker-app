@@ -11,7 +11,7 @@ every gate with `node` on the path set to fail.
 Versions:
 
 - Bun 1.5.0 (CI installs it from npm).
-- `@tinkered/*` 0.50.
+- `@tinkered/*` 0.51.
 
 ## Start an app
 
