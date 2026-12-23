@@ -1,5 +1,5 @@
 import { createRouter, RouterProvider } from "@tanstack/react-router";
-import { ws } from "@tinkered/bun/client";
+import { http, ws } from "@tinkered/bun/client";
 import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { createRoot } from "react-dom/client";
@@ -21,9 +21,12 @@ const app = createScope({
   signal: stop.signal,
   capsules: [
     telemetry.browser({ service: "tinker-browser", console }),
-    // `whoMeta`: the issue board's sign-in stand-in rides each message's meta.
+    // The greeting is for a guest: one POST, so the home page waits for no socket (ADR 0215).
+    http.client({ url: `${location.origin}/rpc` }),
+    greet.api({ remote: http.client }),
+    // `whoMeta`: the issue board's sign-in stand-in rides each message's meta. The socket opens
+    // at its first message.
     ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc`, meta: whoMeta }),
-    greet.api({ remote: ws.client }),
     // The todo feature: the live list over the socket, and its calls.
     todo.board({ read: ws.client }),
     todo.api({ remote: ws.client }),
