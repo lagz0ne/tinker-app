@@ -49,8 +49,7 @@ bun --hot :3001   cmds/api.ts
   built.
 - `PUBLIC_ORIGIN` is Vite's origin in dev.
 - Fast Refresh keeps state when a component
-  lives in its own module. A file that also
-  exports the route tree reloads the page.
+  lives in its own module.
 
 `dev` and `start` need three telemetry keys:
 
@@ -72,8 +71,9 @@ telemetry must then come from that origin.
 
 ## Checks
 
-`bun run check` runs tsc, the tests, the
-build, then `check:client` and `check:tests`.
+`bun run check` runs tsc, the tests,
+`check:orders`, the build, then `check:client`,
+`check:routes` and `check:tests`.
 
 `bun run test` is `bun --bun vp test`. It has
 two projects in `vite.config.ts`:
@@ -123,6 +123,46 @@ The app's own exceptions are in
 `tinker.json`, each with its reason:
 the entry functions in `tinker/base`, which
 run before any scope.
+
+### Three ways to test a feature
+
+- **By example** (`tests/*-feature.test.ts`): one
+  story, written by hand.
+- **By model** (`tests/*-model.test.ts`,
+  fast-check): random runs of calls on the real
+  feature. After each call, the answer and the
+  cells must equal a small model of plain data.
+  A run that fails is cut to its shortest form.
+- **By every order** (`tests/models/*.tla.ts`,
+  tla-ts, `bun run check:orders`): each order of a
+  few calls on the model, with a rule checked
+  after every step: "no move is lost", "nobody
+  outside a team changes it".
+
+The model joins the last two. tla-ts shows that
+the rules hold in the model, and fast-check shows
+that the feature does what the model does:
+
+```text
+tests/models/issues.ts       the model
+        |            |
+issues.tla.ts    issues-model.test.ts
+every order      the real board, three tabs
+```
+
+For a new feature, copy
+`tests/todo-model.test.ts`: its model is an array.
+Add a model file and a `.tla.ts` file when the
+feature has rules between people. A new op with
+no line in the model test is a type error.
+
+- tla-ts cannot run a socket or a timer, so it
+  reads the model, not the feature.
+- Keep its bounds small. The issue board's 807
+  states take 10 s; three people in place of two
+  take minutes.
+- When a run fails, fast-check prints a seed.
+  Pass it as `{ seed }` to run the same calls.
 
 ## For agents
 
@@ -245,6 +285,96 @@ export const todo = capsule({
   `todo.api({ implement: todoOps })` on
   the server; `todo.board({ read })` and
   `todo.api({ remote })` in the tab.
+
+## Routes: a file each, split by itself
+
+Each file in `src/routes` is a route (TanStack's
+file-based routes):
+
+```text
+src/routes/
+  __root.tsx
+  index.tsx              /
+  todo.tsx               /todo
+  issues.$team.tsx       /issues/$team
+  issues.$team.$id.tsx   the thread inside it
+```
+
+```tsx
+export const Route = createFileRoute("/todo")({
+  component: TodoList,
+});
+```
+
+- The router plugin writes `src/routeTree.gen.ts`
+  and puts each `component` in a file that loads
+  with the route. There is nothing to add by hand.
+- So the start code stays small: 50 more pages
+  took it from 146 to 149 KB gzip. With no split
+  it is 220 KB.
+- `bun run check:routes` fails the build when a
+  route puts its page in the start code. It
+  happens when the route file exports its page, or
+  its loader imports it.
+- `tinker check` holds the whole start code to a
+  budget, 170 KB gzip.
+- A link loads the route's code and runs its
+  loader on hover, before the click.
+
+### The server draws the first screen
+
+The built server draws each route's first screen
+(TanStack Router's SSR), and the tab takes it over:
+
+```text
+GET /todo
+   |
+its row in the table reads the data
+   |
+page.draw      the tab's own capsules and routes
+   |
+HTML + the data
+   |
+the tab starts its boards from that data,
+then the socket keeps them live
+```
+
+A route that shows data has a row that reads it
+(`cmds/page.server.tsx`):
+
+```ts
+const todoPage = operation({
+  label: "page.todo",
+  depends: { draw: drawPage, list: todo.board.todos },
+  run: ({ draw, list }) =>
+    draw.run({ input: { todos: [...list.get()] } }),
+});
+
+"GET /todo": todoPage,
+"GET /*": anyPage,
+```
+
+- To add one: a field in `firstData`, the board's
+  `initial` in `pageCapsules` (`cmds/page.tsx`), and
+  the row.
+- A render can show only what its row read. It
+  has a root of its own, so a view cannot reach
+  the server's cells. A part with no row is drawn
+  as "Loading.", and the tab asks for it.
+- A row for private data depends on its guard, as
+  any route's operation does.
+- A loader's call goes over rpc with the caller's
+  cookie, through each guard.
+- A draw that fails sends the empty page, and the
+  tab draws it. Dev does the same: Vite serves the
+  page.
+- Measured on a simulated slow phone (100 ms
+  round trip, 1.6 Mbit/s, CPU 4 times slower): the
+  first content shows at 0.75 s. Drawn in the tab,
+  1.5 to 2.1 s. The page answers a tap at 1.6 s in
+  both, and `/todo` at 1.7 s, not 2.2 s.
+- It costs the server about 1 ms a page, and the
+  start code 4 KB gzip.
 
 ## A second feature: the issue board
 
@@ -833,10 +963,15 @@ Change the schema:
   capsule goes first: it listens once the
   socket and the table have started.
   `/api/*` and `/rpc/*` go to the handlers.
-  To add more, pass `paths: ["/mcp"]`.
+  Built, `paths` adds every page.
 - `cmds/pages.ts`: the client files in the
   binary, as `serve`'s pages.
-- `cmds/browser.tsx`: the tab root and the router.
+- `cmds/page.tsx`: the page's capsules and router,
+  for the tab and for the server's draw.
+- `cmds/page.server.tsx`: `page.draw`, and the
+  rows that read each page's first data.
+- `cmds/browser.tsx`: the tab root.
+- `src/routes/`: a file for each route.
 - `cmds/host.ts`, `cmds/api.ts`: `run(main)`
   from `@tinkered/bun`, the host. It owns the
   signals and the exit code.
@@ -899,8 +1034,11 @@ Change the schema:
 - `src/notes`: the database example: its
   `.sql` files, the queries capsule written
   from them, and the feature's operations.
-- `scripts/`: `check-client`, `sql-ops` (the
-  queries capsule writer), `build-server`.
+- `scripts/`: `check-client`, `check-routes`,
+  `sql-ops` (the queries capsule writer),
+  `build-server`.
+- `tests/models/`: the features' models, and the
+  tla-ts files that check their rules.
 - `tests/`: test files for rpc, remote
   data, the transports, routes, trace, health,
   notes (the database) and telemetry ingest,
@@ -922,7 +1060,8 @@ any more.
 - Bun HMR breaks TanStack Router (a null module
   in `router-core`), so HMR is off. Reload the tab
   after an edit.
-- No server render.
+- The server's draw sends the page whole. It does
+  not stream a slow part later.
 - Bun 1.5 runs `Bun.serve` in production mode
   unless told. `cmds/server.ts` passes
   `development` from `NODE_ENV`, so `dev` keeps

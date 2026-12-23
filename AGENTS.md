@@ -49,7 +49,14 @@ Before editing files for a substantial task:
    Fix each finding, then run it again.
    Only `tinker check: OK` says the code is done.
 2. `bun run check:style`: format and lint.
-3. `bun run check`: types, tests, build.
+3. `bun run check`: types, tests, orders, build.
+
+A new op of a feature joins its model test
+(`tests/*-model.test.ts`), and its model when it
+has one (`tests/models/`). A new feature starts
+from a copy of `tests/todo-model.test.ts`.
+A new route is a file in `src/routes`. Do not
+export its page: `check:routes` fails then.
 
 Do not start `bun run dev` to check a change.
 `bun run check:plain` runs the tests; there is
