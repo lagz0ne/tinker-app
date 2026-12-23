@@ -41,4 +41,4 @@ capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.strea
 hook notes.sql#start reads{} writes{} runs{notes.sql.probe} wraps{} uses{}
 outside . files{1} lines{102}
 outside scripts files{6} lines{242}
-outside tests files{40} lines{5843}
+outside tests files{45} lines{6265}

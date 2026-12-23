@@ -15,7 +15,8 @@
     "start": "dist/server",
     "typecheck": "bun scripts/embed-client.ts && bun --bun tsc --noEmit --runExternalCode",
     "test": "bun --bun vp test",
-    "check": "bun run typecheck && bun run test && bun run build",
+    "check:orders": "bun --bun tla 'tests/models/*.tla.ts' -noTE -workers 1",
+    "check": "bun run typecheck && bun run test && bun run check:orders && bun run build",
     "check:style": "bun --bun vp check",
     "check:plain": "bun scripts/embed-client.ts && tinker check"
   },
@@ -37,7 +38,9 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "5.1.1",
     "@vitest/browser-playwright": "5.0.1",
+    "fast-check": "5.0.1",
     "playwright": "1.63.0",
+    "tla": "0.0.24",
     "typescript": "7.1.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0",
     "vite-plus": "1.0.0"
