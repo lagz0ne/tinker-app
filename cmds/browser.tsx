@@ -1,38 +1,34 @@
-import { createRouter, RouterProvider } from "@tanstack/react-router";
-import { http, ws } from "@tinkered/bun/client";
+import { RouterProvider } from "@tanstack/react-router";
+import { RouterClient } from "@tanstack/react-router/ssr/client";
+import { ws } from "@tinkered/bun/client";
 import { createScope } from "@tinkered/core";
-import { ScopeProvider } from "@tinkered/react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 
-import { TinkerError, TinkerNotFound } from "~/base/fallbacks";
 import { abortReasons } from "~/components/errors";
 import { telemetry } from "~/components/telemetry";
 
-import { greet } from "@/greet";
-import { issues } from "@/issues";
 import { whoMeta } from "@/issues/sign-in";
-import { routeTree } from "@/routeTree.gen";
-import { todo } from "@/todo";
+
+import { firstData, pageCapsules, pageRouter } from "./page";
 
 /** The tab's one root. A real page hide, or a hot swap of this module, closes it. */
 const stop = new AbortController();
+
+/** The first screen's data, when the server drew it; dev and a failed render send none. */
+const sent = document.getElementById("first-data")?.textContent;
 
 const app = createScope({
   signal: stop.signal,
   capsules: [
     telemetry.browser({ service: "tinker-browser", console }),
-    // The greeting is for a guest: one POST, so the home page waits for no socket (ADR 0215).
-    http.client({ url: `${location.origin}/rpc` }),
-    greet.api({ remote: http.client }),
     // `whoMeta`: the issue board's sign-in stand-in rides each message's meta. The socket opens
     // at its first message.
     ws.client({ url: `${location.origin.replace(/^http/, "ws")}/rpc`, meta: whoMeta }),
-    // The todo feature: the live list over the socket, and its calls.
-    todo.board({ read: ws.client }),
-    todo.api({ remote: ws.client }),
-    // The issue board: the team's parts over the socket, and its calls.
-    issues.board({ read: ws.client }),
-    issues.api({ remote: ws.client }),
+    ...pageCapsules({
+      rpc: { url: `${location.origin}/rpc` },
+      live: ws.client,
+      first: firstData.parse(sent ? JSON.parse(sent) : {}),
+    }),
   ],
 });
 
@@ -45,21 +41,10 @@ import.meta.hot?.dispose(async () => {
   await app.closed;
 });
 
-const router = createRouter({
-  routeTree,
-  context: { scope: app },
-  scrollRestoration: true,
-  // A link fetches its route's code and loader on hover or focus, before the click (TanStack's default advice).
-  defaultPreload: "intent",
-  defaultErrorComponent: TinkerError,
-  defaultNotFoundComponent: TinkerNotFound,
-  Wrap: ({ children }) => <ScopeProvider scope={app}>{children}</ScopeProvider>,
-});
+const box = document.getElementById("app")!;
 
-declare module "@tanstack/react-router" {
-  interface Register {
-    router: typeof router;
-  }
-}
-
-createRoot(document.getElementById("app")!).render(<RouterProvider router={router} />);
+if (sent) {
+  // The server's HTML stays on screen; React takes it over once the scope is up.
+  const ready = await app.ready;
+  hydrateRoot(box, <RouterClient router={pageRouter(app, ready)} />);
+} else createRoot(box).render(<RouterProvider router={pageRouter(app)} />);

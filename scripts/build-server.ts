@@ -34,7 +34,8 @@ const reyloBun: BunPlugin = {
 
 const result = await Bun.build({
   entrypoints: ["cmds/host.ts", "cmds/telemetry-worker.ts"],
-  compile: { outfile: `${out}/server` },
+  // The binary runs in any folder: a bunfig.toml there (this repo's own, too) is not its config.
+  compile: { outfile: `${out}/server`, autoloadBunfig: false },
   bytecode: true,
   format: "esm",
   minify: true,

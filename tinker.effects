@@ -22,6 +22,9 @@ notes.sql.probe value writes{}
 notes.sql.vote_note value writes{}
 notes.vote gone writes{}
 notes.vote voted writes{}
+page.any value writes{}
+page.draw value writes{}
+page.todo value writes{}
 team.add.do added writes{issues.members}
 team.add.do gone writes{}
 team.create.do created writes{issues.members}

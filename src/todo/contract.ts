@@ -5,8 +5,8 @@ import { z } from "zod/mini";
 // and what can be asked (`todoApi`, rpc). Both are capsules: each cmd installs them with its side's
 // config, the server with `serve` and `implement`, the tab with `read` and `remote`.
 
-const todo = z.object({ id: z.string(), title: z.string(), done: z.boolean() });
-export type Todo = z.infer<typeof todo>;
+export const todoShape = z.object({ id: z.string(), title: z.string(), done: z.boolean() });
+export type Todo = z.infer<typeof todoShape>;
 
 /** A todo that is no longer there: a domain outcome, so it is part of the output shape. */
 const gone = z.object({ kind: z.literal("gone"), id: z.string() });
@@ -18,7 +18,7 @@ const gone = z.object({ kind: z.literal("gone"), id: z.string() });
 export const todos = data({
   label: "todo.list",
   mode: "keyed",
-  parse: todo,
+  parse: todoShape,
   key: (t) => ({ id: t.id }),
 });
 

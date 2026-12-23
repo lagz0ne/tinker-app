@@ -14,7 +14,8 @@ import { issueOps, membersOnly, demoSignIn } from "@/issues/ops.server";
 import { todo } from "@/todo";
 import { todoOps } from "@/todo/ops.server";
 
-import { pages } from "./pages";
+import { pageRows } from "./page.server";
+import { pages, paths } from "./pages";
 
 /** The env's defaults: the dev port when `PORT` is unset. */
 const defaults = { PORT: "4318" };
@@ -58,6 +59,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     table: {
       "GET /api/health": health,
       "POST /api/telemetry": sink.route,
+      ...pageRows,
     },
   });
   const app = createScope({
@@ -68,6 +70,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         pages,
         websocket: socket,
         handlers: [rpc, table],
+        paths,
         development: env.NODE_ENV !== "production",
         stdout,
       }),

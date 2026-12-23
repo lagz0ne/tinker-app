@@ -1,6 +1,10 @@
 {
   "plain": {
     "entries": {
+      "cmds/page.tsx": {
+        "pageCapsules": "Lists what a page's root installs, for the tab and for a server render: it runs before that root exists.",
+        "pageRouter": "Makes the router around that root: TanStack Router's own factory, called by both sides."
+      },
       "tinker/base/main.ts": {
         "defineMain": "Type only: it gives a command's main its input type and runs nothing."
       },
