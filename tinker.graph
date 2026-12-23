@@ -39,6 +39,6 @@ capsule todo.api exports{answer=rpc.answer,stream=rpc.stream,todo.add=todo.api/t
 capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,todos=todo.list} governs{todos} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 hook notes.sql#start reads{} writes{} runs{notes.sql.probe} wraps{} uses{}
-outside . files{1} lines{102}
-outside scripts files{6} lines{242}
-outside tests files{45} lines{6265}
+outside . files{1} lines{113}
+outside scripts files{7} lines{280}
+outside tests files{46} lines{6316}

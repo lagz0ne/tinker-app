@@ -124,6 +124,7 @@ const showsIt = async (real: Real, me: string, id: string, team: Team) => {
   stop();
 };
 
+// About 5,000 calls: 2 s alone, more when `tinker check` records each one.
 test("any run of calls: each answer and each cell is the model's, and every tab shows it", async () => {
   await fc.assert(
     fc.asyncProperty(fc.commands([commands], { maxCommands: 60, size: "max" }), async (cmds) => {
@@ -139,7 +140,7 @@ test("any run of calls: each answer and each cell is the model's, and every tab 
       }
     }),
   );
-});
+}, 30_000);
 
 // A property test: one rule, many inputs.
 

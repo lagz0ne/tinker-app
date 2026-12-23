@@ -23,7 +23,7 @@ export type PlacePage = {
 let reads = 0;
 
 /**
- * The page's route as `src/routes.tsx` declares it: the place is its search param, and its loader counts its reads.
+ * The page's route as a file in `src/routes` declares it: the place is its search param, and its loader counts its reads.
  *
  * Bun has no DOM, so nothing of a browser is faked. The router is told its `origin` (it then never reads a `window`),
  * and `isServer: false` keeps it off the server path, where a navigation would be a no-op. The address is the

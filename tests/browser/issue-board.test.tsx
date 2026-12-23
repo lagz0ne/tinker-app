@@ -12,7 +12,7 @@ import { z } from "zod/mini";
 import { issues } from "@/issues";
 import { issueOps, membersOnly, demoSignIn } from "@/issues/ops.server";
 import { signIn, whoMeta } from "@/issues/sign-in";
-import { routeTree } from "@/routes";
+import { routeTree } from "@/routeTree.gen";
 
 // In a real Chromium: the board's pages over `memory`, with the app's own routes. Two tabs are
 // two scopes; tab B is drawn, tab A only calls.

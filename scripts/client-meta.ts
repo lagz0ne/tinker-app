@@ -5,7 +5,7 @@ import type { Plugin } from "vite-plus";
 
 /**
  * A Vite plugin: after the client build, writes `dist/client-meta.json` in the shape of a Bun
- * metafile (`inputs`, each with its `imports`), so `check:client` and `check:tests` read the
+ * metafile (`inputs`, each with its `imports`), so `check:client`, `check:routes` and `check:tests` read the
  * bundler's own module list. Paths are from the repo root, as Bun writes them.
  */
 export function clientMeta(root: string): Plugin {
@@ -22,8 +22,15 @@ export function clientMeta(root: string): Plugin {
       const inputs = Object.fromEntries(
         ids.map((id) => {
           const info = this.getModuleInfo(id);
-          const imports = [...(info?.importedIds ?? []), ...(info?.dynamicallyImportedIds ?? [])];
-          return [local(id), { imports: imports.map((path) => ({ path: local(path) })) }];
+          const now = (info?.importedIds ?? []).map((path) => ({
+            path: local(path),
+            kind: "import-statement",
+          }));
+          const later = (info?.dynamicallyImportedIds ?? []).map((path) => ({
+            path: local(path),
+            kind: "dynamic-import",
+          }));
+          return [local(id), { imports: [...now, ...later] }];
         }),
       );
       // Beside dist/client, not in it: the binary embeds dist/client, and this list is no page file.

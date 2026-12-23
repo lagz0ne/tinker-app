@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { gates } from "@tinkered/cli/config";
 import { pageGuard } from "@tinkered/cli/vite";
 import react from "@vitejs/plugin-react";
@@ -11,6 +12,23 @@ import { clientMeta } from "./scripts/client-meta";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const alias = { "~": at("tinker"), "@": at("src") };
+
+/**
+ * Each file in src/routes is a route (TanStack's file-based routes). The plugin writes
+ * src/routeTree.gen.ts from them, and puts each route's component in a file of its own that
+ * loads with the route. So a new route adds its path and its loader to the start code, no more.
+ */
+const routes = tanstackRouter({
+  target: "react",
+  autoCodeSplitting: true,
+  routesDirectory: at("src/routes"),
+  generatedRouteTree: at("src/routeTree.gen.ts"),
+  // Its default header has a comment that turns off every lint rule; `lint` below names the file.
+  routeTreeFileHeader: ["// Written by TanStack's router plugin from src/routes. Do not edit."],
+  quoteStyle: "double",
+  semicolons: true,
+});
+
 /** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
 const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
 
@@ -19,7 +37,7 @@ export default defineConfig({
   root: at("cmds"),
   // The page build refuses server code in its graph (`.server.` files, bun:, node:). The browser
   // tests below run the server in the page on purpose, so a test run leaves the guard out.
-  plugins: [process.env.VITEST ? [] : pageGuard(), react(), clientMeta(at("."))],
+  plugins: [process.env.VITEST ? [] : [pageGuard(), routes], react(), clientMeta(at("."))],
   resolve: { alias },
   build: { outDir: at("dist/client"), emptyOutDir: true },
   server: {
@@ -86,6 +104,8 @@ export default defineConfig({
     },
   },
   lint: {
+    // Generated, with casts of its own.
+    ignorePatterns: ["src/routeTree.gen.ts"],
     plugins: ["eslint", "typescript", "unicorn", "oxc", "import"],
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },

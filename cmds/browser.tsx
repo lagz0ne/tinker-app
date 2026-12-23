@@ -11,7 +11,7 @@ import { telemetry } from "~/components/telemetry";
 import { greet } from "@/greet";
 import { issues } from "@/issues";
 import { whoMeta } from "@/issues/sign-in";
-import { routeTree } from "@/routes";
+import { routeTree } from "@/routeTree.gen";
 import { todo } from "@/todo";
 
 /** The tab's one root. A real page hide, or a hot swap of this module, closes it. */

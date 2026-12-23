@@ -7,10 +7,11 @@
     "dev": "bun run db:dev && bun cmds/dev.ts",
     "db:dev": "bun --bun reylo migrate dev",
     "db:generate": "bun --bun reylo generate 'src/**/*.sql' -g ops && bun --bun vp fmt src",
-    "build": "rm -rf dist && bun run build:client && bun run build:server && bun run check:client && bun run check:tests",
+    "build": "rm -rf dist && bun run build:client && bun run build:server && bun run check:client && bun run check:routes && bun run check:tests",
     "build:client": "bun --bun vp build && bun scripts/embed-client.ts",
     "build:server": "bun scripts/build-server.ts",
     "check:client": "bun scripts/check-client.ts dist/client-meta.json",
+    "check:routes": "bun scripts/check-routes.ts dist/client-meta.json",
     "check:tests": "bun scripts/check-no-tests.ts dist/client-meta.json dist/meta.json",
     "start": "dist/server",
     "typecheck": "bun scripts/embed-client.ts && bun --bun tsc --noEmit --runExternalCode",
@@ -21,7 +22,7 @@
     "check:plain": "bun scripts/embed-client.ts && tinker check"
   },
   "dependencies": {
-    "@tanstack/react-router": "1.170.41",
+    "@tanstack/react-router": "1.171.0",
     "@tinkered/bun": "^0.51.1",
     "@tinkered/core": "^0.51.1",
     "@tinkered/react": "^0.51.1",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@tanstack/intent": "0.5.6",
+    "@tanstack/router-plugin": "1.170.1",
     "@tinkered/cli": "^0.51.1",
     "@types/bun": "^1.5.0",
     "@types/react": "^19",
