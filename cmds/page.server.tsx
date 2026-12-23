@@ -57,6 +57,8 @@ const drawPage = operation({
         const html = renderToString(<RouterServer router={router} />);
         // A function, not a string: a `$&` in the page is text, not a pattern.
         const drawn = shell
+          // The router writes the doctype itself.
+          .replace(/^<!doctype html>/i, "")
           .replace("</head>", () => `${links.join("")}</head>`)
           .replace('<div id="app"></div>', () => `<div id="app">${html}</div>${data}`);
 
