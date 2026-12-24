@@ -1,34 +1,34 @@
-# tinker.graph 4
-comment.add.do exits{added,gone} faults{} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam} uses{} tree{issues.inTeam ?: if} own{2} depth{1} reach{1} weight{2}
-greet.here exits{value} faults{} reads{} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-issue.create.do exits{created,gone} faults{} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam} uses{} tree{issues.inTeam if .map} own{1} depth{1} reach{1} weight{1}
-issue.move.do exits{gone,moved,stale} faults{} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam} uses{} tree{issues.inTeam ?: if if} own{3} depth{1} reach{1} weight{3}
-issues.demoSignIn exits{refused,value} faults{} reads{} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
-issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{} tree{?? issues.inTeam ?:} own{1} depth{1} reach{1} weight{1}
-issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{} tree{?:} own{1} depth{1} reach{0} weight{1}
-notes.add exits{value} faults{} reads{} writes{} calls{notes.sql.add_note} uses{} tree{notes.sql.add_note} own{0} depth{0} reach{1} weight{0}
-notes.list exits{value} faults{} reads{} writes{} calls{notes.sql.list_notes} uses{} tree{notes.sql.list_notes} own{0} depth{0} reach{1} weight{0}
-notes.sql.add_note exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
-notes.sql.list_notes exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
-notes.sql.probe exits{value} faults{} reads{} writes{} calls{} uses{?} tree{for(if .then .then if)} own{5} depth{2} reach{0} weight{5}
-notes.sql.vote_note exits{value} faults{} reads{} writes{} calls{} uses{?} tree{} own{0} depth{0} reach{0} weight{0}
-notes.vote exits{gone,voted} faults{} reads{} writes{} calls{notes.sql.vote_note} uses{} tree{notes.sql.vote_note if} own{1} depth{1} reach{1} weight{1}
-page.any exits{value} faults{} reads{} writes{} calls{page.draw} uses{} tree{page.draw} own{0} depth{2} reach{1} weight{2}
-page.draw exits{value} faults{} reads{?} writes{} calls{} uses{} tree{?? ?: fn answer(.flatMap(??) .map .replace .replace fn) catch} own{2} depth{2} reach{0} weight{2}
-page.todo exits{value} faults{} reads{todo.list.get} writes{} calls{page.draw} uses{} tree{page.draw} own{0} depth{2} reach{1} weight{2}
-team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{} tree{issues.inTeam if} own{1} depth{1} reach{1} weight{1}
-team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
-todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{} tree{} own{0} depth{0} reach{0} weight{0}
-todo.remove.do exits{gone,removed} faults{} reads{todo.list.of} writes{todo.list.delete} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
-todo.toggle.do exits{gone,toggled} faults{} reads{todo.list.of} writes{todo.list.set} calls{} uses{} tree{if} own{1} depth{1} reach{0} weight{1}
-view src/issues/board.tsx#Board reads{?} runs{?}
-view src/issues/board.tsx#Card reads{} runs{?}
-view src/issues/board.tsx#IssuesHome reads{issues.me.get} runs{?,issues.signIn}
-view src/issues/board.tsx#Thread reads{?} runs{?}
-view src/todo/todo-list.tsx#TodoList reads{todo.list.where} runs{?}
-view src/todo/todo-list.tsx#TodoRow reads{} runs{?}
+# tinker.graph 5
+comment.add.do exits{added,gone} faults{} reads{issues.list.of} writes{issues.comments.set} calls{issues.inTeam} uses{} needs{random,tag:issues.viewer} tables{} tree{issues.inTeam ?: if} own{2} depth{1} reach{1} weight{2}
+greet.here exits{value} faults{} reads{} writes{} calls{} uses{} needs{await} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+issue.create.do exits{created,gone} faults{} reads{issues.list.where} writes{issues.list.set} calls{issues.inTeam} uses{} needs{random} tables{} tree{issues.inTeam if .map} own{1} depth{1} reach{1} weight{1}
+issue.move.do exits{gone,moved,stale} faults{} reads{issues.list.of} writes{issues.list.set} calls{issues.inTeam} uses{} needs{} tables{} tree{issues.inTeam ?: if if} own{3} depth{1} reach{1} weight{3}
+issues.demoSignIn exits{refused,value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+issues.inTeam exits{value} faults{} reads{issues.members.of} writes{} calls{} uses{} needs{tag:issues.viewer} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+issues.membersOnly exits{refused,value} faults{} reads{} writes{} calls{issues.inTeam} uses{} needs{} tables{} tree{?? issues.inTeam ?:} own{1} depth{1} reach{1} weight{1}
+issues.signIn exits{value} faults{} reads{} writes{issues.me.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+issues.whoMeta exits{value} faults{} reads{issues.me.get} writes{} calls{} uses{} needs{await} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+notes.add exits{value} faults{} reads{} writes{} calls{notes.sql.add_note} uses{} needs{await} tables{} tree{notes.sql.add_note} own{0} depth{0} reach{1} weight{0}
+notes.list exits{value} faults{} reads{} writes{} calls{notes.sql.list_notes} uses{} needs{await} tables{} tree{notes.sql.list_notes} own{0} depth{0} reach{1} weight{0}
+notes.sql.add_note exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,reylo} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+notes.sql.list_notes exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,reylo} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+notes.sql.probe exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,given,raise,reylo} tables{} tree{for(if .then .then if)} own{5} depth{2} reach{0} weight{5}
+notes.sql.vote_note exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,reylo} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+notes.vote exits{gone,voted} faults{} reads{} writes{} calls{notes.sql.vote_note} uses{} needs{await} tables{} tree{notes.sql.vote_note if} own{1} depth{1} reach{1} weight{1}
+page.any exits{value} faults{} reads{} writes{} calls{page.draw} uses{} needs{} tables{} tree{page.draw} own{0} depth{2} reach{1} weight{2}
+page.draw exits{value} faults{} reads{?} writes{} calls{} uses{} needs{@tanstack/react-router,@tanstack/router-core,@tinkered/bun,@tinkered/react,await,bun,given,log,node,react,react-dom,tag:?} tables{} tree{?? ?: fn answer(.flatMap(??) .map .replace .replace fn) catch} own{2} depth{2} reach{0} weight{2}
+page.todo exits{value} faults{} reads{todo.list.get} writes{} calls{page.draw} uses{} needs{} tables{} tree{page.draw} own{0} depth{2} reach{1} weight{2}
+team.add.do exits{added,gone} faults{} reads{} writes{issues.members.set} calls{issues.inTeam} uses{} needs{} tables{} tree{issues.inTeam if} own{1} depth{1} reach{1} weight{1}
+team.create.do exits{created,exists} faults{} reads{issues.members.where} writes{issues.members.set} calls{} uses{} needs{tag:issues.viewer} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+todo.add.do exits{value} faults{} reads{} writes{todo.list.set} calls{} uses{} needs{random} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+todo.remove.do exits{gone,removed} faults{} reads{todo.list.of} writes{todo.list.delete} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+todo.toggle.do exits{gone,toggled} faults{} reads{todo.list.of} writes{todo.list.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+view src/issues/board.tsx#Board reads{?} runs{src/issues/contract.ts#issueApi/issue.create,src/issues/contract.ts#issueApi/team.add,src/issues/contract.ts#issueBoard/invalidate}
+view src/issues/board.tsx#Card reads{} runs{src/issues/contract.ts#issueApi/issue.move}
+view src/issues/board.tsx#IssuesHome reads{issues.me.get} runs{issues.signIn,src/issues/contract.ts#issueApi/team.create}
+view src/issues/board.tsx#Thread reads{?} runs{src/issues/contract.ts#issueApi/comment.add,src/issues/contract.ts#issueBoard/invalidate}
+view src/todo/todo-list.tsx#TodoList reads{todo.list.where} runs{src/todo/contract.ts#todoApi/todo.add}
+view src/todo/todo-list.tsx#TodoRow reads{} runs{src/todo/contract.ts#todoApi/todo.remove,src/todo/contract.ts#todoApi/todo.toggle}
 capsule greet exports{api=greet.api} governs{} config{} hooks{}
 capsule greet.api exports{answer=rpc.answer,greet=greet.api/greet,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule issues exports{api=issues.api,board=issues.board} governs{} config{} hooks{}
@@ -42,6 +42,15 @@ capsule todo.api exports{answer=rpc.answer,stream=rpc.stream,todo.add=todo.api/t
 capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,todos=todo.list} governs{todos} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 hook notes.sql#start reads{} writes{} runs{notes.sql.probe} wraps{} uses{}
+serve cmds/server.ts#comment.add runs{comment.add.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#greet runs{greet.here} onStart{} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#issue.create runs{issue.create.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#issue.move runs{issue.move.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#team.add runs{team.add.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#team.create runs{team.create.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#todo.add runs{todo.add.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#todo.remove runs{todo.remove.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#todo.toggle runs{todo.toggle.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
 outside . files{1} lines{114}
 outside scripts files{7} lines{310}
 outside tests files{47} lines{6433}
