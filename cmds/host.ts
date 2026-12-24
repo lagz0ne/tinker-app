@@ -3,7 +3,7 @@ import { run } from "@tinkered/bun";
 import main from "./server";
 
 /**
- * Built: `vp build` made the client, `bun build --compile` put it inside the one binary beside
- * the server, as bytecode. `run` owns signals and the exit code; `serve` in the root listens.
+ * `tinker build` makes one binary from this file, as bytecode, with the page inside. `run` owns
+ * signals and the exit code; `serve` in the root listens. `tinker dev` runs it with `--hot`.
  */
 await run(main);

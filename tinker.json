@@ -1,4 +1,9 @@
 {
+  "build": {
+    "page": "cmds/index.html",
+    "server": ["cmds/host.ts", "cmds/telemetry-worker.ts"],
+    "plugins": ["./scripts/reylo-plugin.ts"]
+  },
   "plain": {
     "entries": {
       "cmds/page.tsx": {

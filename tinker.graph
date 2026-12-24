@@ -30,17 +30,17 @@ view src/issues/board.tsx#Thread reads{?} runs{src/issues/contract.ts#issueApi/c
 view src/todo/todo-list.tsx#TodoList reads{todo.list.where} runs{src/todo/contract.ts#todoApi/todo.add}
 view src/todo/todo-list.tsx#TodoRow reads{} runs{src/todo/contract.ts#todoApi/todo.remove,src/todo/contract.ts#todoApi/todo.toggle}
 capsule greet exports{api=greet.api} governs{} config{} hooks{}
-capsule greet.api exports{answer=rpc.answer,greet=greet.api/greet,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule greet.api exports{answer=rpc.answer,greet=greet.api/greet,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule issues exports{api=issues.api,board=issues.board} governs{} config{} hooks{}
-capsule issues.api exports{answer=rpc.answer,comment.add=issues.api/comment.add,issue.create=issues.api/issue.create,issue.move=issues.api/issue.move,stream=rpc.stream,team.add=issues.api/team.add,team.create=issues.api/team.create} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule issues.api exports{answer=rpc.answer,comment.add=issues.api/comment.add,issue.create=issues.api/issue.create,issue.move=issues.api/issue.move,plainRuns=rpc.plainRuns,stream=rpc.stream,team.add=issues.api/team.add,team.create=issues.api/team.create} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule issues.board exports{comments=issues.comments,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,issues=issues.list,members=issues.members,states=remoteData.states} governs{comments,issues,members} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule issues.board.wire exports{answer=remoteData.answer,comments.ask=issues.board.wire/comments.ask,comments=issues.board.wire/comments,issues.ask=issues.board.wire/issues.ask,issues=issues.board.wire/issues,members.ask=issues.board.wire/members.ask,members=issues.board.wire/members,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule issues.board.wire exports{answer=remoteData.answer,comments.ask=issues.board.wire/comments.ask,comments=issues.board.wire/comments,issues.ask=issues.board.wire/issues.ask,issues=issues.board.wire/issues,members.ask=issues.board.wire/members.ask,members=issues.board.wire/members,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule notes exports{add=notes.add,list=notes.list,vote=notes.vote} governs{} config{} hooks{}
 capsule notes.sql exports{addNote=notes.sql.add_note,listNotes=notes.sql.list_notes,voteNote=notes.sql.vote_note} governs{} config{db,tx} hooks{start}
 capsule todo exports{api=todo.api,board=todo.board} governs{} config{} hooks{}
-capsule todo.api exports{answer=rpc.answer,stream=rpc.stream,todo.add=todo.api/todo.add,todo.remove=todo.api/todo.remove,todo.toggle=todo.api/todo.toggle} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule todo.api exports{answer=rpc.answer,plainRuns=rpc.plainRuns,stream=rpc.stream,todo.add=todo.api/todo.add,todo.remove=todo.api/todo.remove,todo.toggle=todo.api/todo.toggle} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule todo.board exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,todos=todo.list} governs{todos} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule todo.board.wire exports{answer=remoteData.answer,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule todo.board.wire exports{answer=remoteData.answer,plainRuns=remoteData.plainRuns,stream=remoteData.stream,todos.ask=todo.board.wire/todos.ask,todos=todo.board.wire/todos} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 hook notes.sql#start reads{} writes{} runs{notes.sql.probe} wraps{} uses{}
 serve cmds/server.ts#comment.add runs{comment.add.do} onStart{issues.demoSignIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#greet runs{greet.here} onStart{} onSuccess{} onError{} onFinish{} retry{}
@@ -51,6 +51,6 @@ serve cmds/server.ts#team.create runs{team.create.do} onStart{issues.demoSignIn}
 serve cmds/server.ts#todo.add runs{todo.add.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#todo.remove runs{todo.remove.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#todo.toggle runs{todo.toggle.do} onStart{} onSuccess{} onError{} onFinish{} retry{}
-outside . files{1} lines{114}
-outside scripts files{7} lines{310}
-outside tests files{47} lines{6433}
+outside . files{1} lines{111}
+outside scripts files{4} lines{229}
+outside tests files{46} lines{6363}
