@@ -37,7 +37,8 @@ jobs:
       - name: The image has the browser this Playwright wants
         run: test -x "$(bun -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')"
       # Reylo types each .sql file from a dev database: make it from reylo/migrations first.
-      - run: bun run db:dev
+      # `migrate dev` refuses to run in CI, so this is `migrate deploy`, on a new file.
+      - run: bun --bun reylo migrate deploy
       # The queries capsules are written from the .sql files: they must match them.
       # (The image has no git, so the check keeps a copy and compares.)
       - name: Generated queries are current
