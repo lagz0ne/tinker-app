@@ -11,7 +11,7 @@ every gate with `node` on the path set to fail.
 Versions:
 
 - Bun 1.5.0 (CI installs it from npm).
-- `@tinkered/*` 0.53.
+- `@tinkered/*` 0.54.
 
 ## Start an app
 
@@ -23,7 +23,7 @@ cd my-app && bun install
 Pin a release with `#vX.Y.Z`:
 
 ```bash
-bunx degit lagz0ne/tinker-app#v0.32.0 my-app
+bunx degit lagz0ne/tinker-app#v0.33.0 my-app
 ```
 
 ## Run
@@ -35,14 +35,14 @@ bun run build  # page bundle, then one binary
 bun run start  # the built server
 ```
 
-`dev` runs two halves (`cmds/dev.ts`):
+`dev` is `tinker dev`. It runs two halves:
 
 ```text
 browser
    |
-vp dev :5173   page, Fast Refresh
+Vite :5173   page, Fast Refresh
    |  /rpc (socket), /api
-bun --hot :3001   cmds/api.ts
+bun --hot :3001   cmds/host.ts
 ```
 
 - The socket in dev is Bun's own, as when
@@ -72,8 +72,7 @@ telemetry must then come from that origin.
 ## Checks
 
 `bun run check` runs tsc, the tests,
-`check:orders`, the build, then `check:client`,
-`check:routes` and `check:tests`.
+`check:orders`, the build, then `check:routes`.
 
 `bun run test` is `bun --bun vp test`. It has
 two projects in `vite.config.ts`:
@@ -181,33 +180,36 @@ on each push to `main`, and weekly.
 
 ## One build: a binary
 
-- `build:client`: `bun --bun vp build` to
-  `dist/client`. Then
-  `scripts/embed-client.ts` writes
-  `cmds/client-files.gen.ts`: one
-  `with { type: "file" }` import per file.
-- `build:server`: `bun build --compile` of
-  `cmds/host.ts` and the telemetry worker, to
-  one file, `dist/server`.
-- The client's files sit inside the binary.
+`build` is `tinker build`, then `check:routes`.
+`build` in `tinker.json` names its parts.
+
+- **The page:** Vite makes `dist/client`.
+  `tinker()` in `vite.config.ts` gives it the
+  root, the output folder and the page guard.
+- **The server:** Bun makes one file,
+  `dist/server`, from `cmds/host.ts` and the
+  telemetry worker. The page's files are inside
+  it, as `pages` from `@tinkered/bun/pages`.
   Nothing is read from disk.
-- `--bytecode`: the server ships as bytecode.
-  It starts in about half the time.
-- `start`: runs `dist/server`, from any folder.
-- `check:client`: reads
-  `dist/client-meta.json`, the module list a
-  small Vite plugin writes
-  (`scripts/client-meta.ts`). It fails if a server
-  module is among them: a `*.server.ts` file, `src/backend`,
-  a server cmd, or a `node:` or `bun:` import.
-  The name is the only rule: a server module
-  that imports no builtin, such as a module
-  resource that loads a server package, must
-  end in `.server.ts` (`modules.server.ts`).
-- `check:tests`: reads both metafiles. It
-  fails if a prod build holds test code:
-  `@tinkered/core/testing` or a `*.testing.ts`
-  file. See "Test tooling" below.
+- **Bytecode:** the server starts in about half
+  the time.
+- **Shortcuts:** the build reads the app's graph.
+  A call with no hook around it takes one run in
+  place of three. `dist/linked.ts` lists them.
+- **`.sql` files:** `scripts/reylo-plugin.ts` puts
+  the queries and the migrations in the binary.
+- `start` runs `dist/server`, from any folder.
+
+The build stops when the page holds server code:
+a `*.server.ts` file, or a `node:` or `bun:`
+import. The name is the only rule: a server
+module that imports no builtin, such as a module
+resource that loads a server package, must end
+in `.server.ts` (`modules.server.ts`).
+
+It also stops when the page or the server holds
+test code: `@tinkered/core/testing` or a
+`*.testing.ts` file. See "Test tooling" below.
 
 ## Test tooling: a test capsule
 
@@ -244,8 +246,8 @@ await app.run(authTesting.signInAs, { input: ANN });
   so a call you forgot to await fails `check`.
 - `await using` closes the scope at the end of
   the test.
-- `check:tests` fails the build if a prod file
-  imports a `*.testing.ts` file.
+- `build` fails if a prod file imports a
+  `*.testing.ts` file.
 
 ## A feature: one folder, no barrel
 
@@ -951,9 +953,9 @@ Change the schema:
 
 - Start applies the migrations in dev and
   in prod, from the same files.
-- `bun run build:server` bundles the
-  queries and the migrations into the
-  binary (`scripts/build-server.ts`).
+- `bun run build` puts the queries and the
+  migrations in the binary
+  (`scripts/reylo-plugin.ts`).
 - The type check needs the dev database:
   run `bun run db:dev` once after a clone.
 
@@ -972,7 +974,7 @@ Change the schema:
   rows that read each page's first data.
 - `cmds/browser.tsx`: the tab root.
 - `src/routes/`: a file for each route.
-- `cmds/host.ts`, `cmds/api.ts`: `run(main)`
+- `cmds/host.ts`: `run(main)`
   from `@tinkered/bun`, the host. It owns the
   signals and the exit code.
 - `tinker/base/main-host.ts`: `runMain`, the

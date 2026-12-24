@@ -102,7 +102,7 @@ worker thread (its own telemetry root)
   in `workerData`. The worker command binds them
   inline. No component reads env.
 - `cmds/telemetry-worker.ts` is the worker
-  command. `build:server` compiles it into
+  command. `tinker build` compiles it into
   the binary, beside the server.
 - Native glue (ring reads, the port, fd writes)
   lives in `tinker/base/telemetry-worker.ts`.

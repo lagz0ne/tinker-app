@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { gates } from "@tinkered/cli/config";
-import { pageGuard } from "@tinkered/cli/vite";
+import { tinker } from "@tinkered/cli/vite";
 import react from "@vitejs/plugin-react";
 import reylo from "reylo/vite";
 import { defineConfig } from "vite-plus";
@@ -29,22 +29,16 @@ const routes = tanstackRouter({
   semicolons: true,
 });
 
-/** The Bun server in dev (`bun --hot cmds/api.ts`): Vite answers the page, Bun the rest. */
-const api = `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
-
 export default defineConfig({
-  // The browser half: the page and its modules, with React Fast Refresh. Bun runs the server.
-  root: at("cmds"),
-  // The page build refuses server code in its graph (`.server.` files, bun:, node:). The browser
-  // tests below run the server in the page on purpose, so a test run leaves the guard out.
-  plugins: [process.env.VITEST ? [] : [pageGuard(), routes], react(), clientMeta(at("."))],
+  // The page's half (`tinker build`, `tinker dev`): its folder and output, the page guard, and in
+  // dev the paths that Bun answers. It does nothing in a test run.
+  plugins: [
+    tinker({ server: ["/rpc", "/api"] }),
+    process.env.VITEST ? [] : routes,
+    react(),
+    clientMeta(at(".")),
+  ],
   resolve: { alias },
-  build: { outDir: at("dist/client"), emptyOutDir: true },
-  server: {
-    port: Number(process.env.DEV_PORT ?? 5173),
-    strictPort: true,
-    proxy: { "/rpc": { target: api, ws: true }, "/api": api },
-  },
   test: {
     root: at("."),
     projects: [

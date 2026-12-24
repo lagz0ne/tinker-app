@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,7 +7,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import type { Subprocess } from "bun";
 import { chromium } from "playwright";
-import { afterAll, afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test } from "vite-plus/test";
 
 import { greet } from "@/greet";
 import { issues } from "@/issues";
@@ -17,31 +17,17 @@ import { todo } from "@/todo";
 // The built server is one binary: Vite's client, its files and the telemetry worker are inside it.
 // It runs from any folder, with nothing beside it.
 
-const out = mkdtempSync(join(tmpdir(), "binary-"));
+const root = new URL("..", import.meta.url).pathname;
 const children: Subprocess[] = [];
 
 afterEach(() => {
   for (const child of children.splice(0)) child.kill();
 });
 
-afterAll(() => rmSync(out, { recursive: true, force: true }));
-
-/** The real `build:client`, then the real `build:server` with its outputs in a temp folder. */
+/** The real `tinker build`. */
 async function build() {
-  // The page build leaves its own plugins out under Vitest: this one is the real build.
-  const { VITEST: _, ...env } = process.env;
-  const client = Bun.spawn(["bun", "run", "build:client"], {
-    env,
-    cwd: new URL("..", import.meta.url).pathname,
-    stdout: "ignore",
-    stderr: "inherit",
-  });
-  expect(await client.exited).toBe(0);
-
-  const pkg = await Bun.file(new URL("../package.json", import.meta.url)).json();
-  const script = `${String(pkg.scripts["build:server"])} ${out}`;
-  const made = Bun.spawn(["sh", "-c", script], {
-    cwd: new URL("..", import.meta.url).pathname,
+  const made = Bun.spawn(["bun", "run", "build"], {
+    cwd: root,
     stdout: "ignore",
     stderr: "inherit",
   });
@@ -50,7 +36,7 @@ async function build() {
 
 /** Runs the binary from an empty folder; resolves once it listens. */
 async function start(collector: string) {
-  const child = Bun.spawn([join(out, "server")], {
+  const child = Bun.spawn([join(root, "dist/server")], {
     cwd: mkdtempSync(join(tmpdir(), "binary-cwd-")),
     env: {
       PATH: process.env.PATH,

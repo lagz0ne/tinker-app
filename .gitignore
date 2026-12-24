@@ -6,7 +6,6 @@ node_modules/
 dist/
 .bench/
 tests/.gen-*/
-cmds/client-files.gen.ts
 .vitest/
 .tinker/
 dev.db

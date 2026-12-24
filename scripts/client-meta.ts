@@ -38,9 +38,9 @@ function routeFiles(chunks: Map<string, Chunk>) {
 
 /**
  * A Vite plugin: after the client build, writes `dist/client-meta.json` in the shape of a Bun
- * metafile (`inputs`, each with its `imports`), so `check:client`, `check:routes` and
- * `check:tests` read the bundler's own module list. `routes` is each route's own files: the
- * server names them in the page it draws. Paths are from the repo root, as Bun writes them.
+ * metafile (`inputs`, each with its `imports`), so `check:routes` reads the bundler's own module
+ * list. Paths are from the repo root, as Bun writes them. `preloads.json`, among the page's files,
+ * has each route's own files: the server names them in the page it draws.
  */
 export function clientMeta(root: string): Plugin {
   const base = root.replace(/\/$/, "");
@@ -72,8 +72,10 @@ export function clientMeta(root: string): Plugin {
 
       // Beside dist/client, not in it: the binary embeds dist/client, and this list is no page file.
       mkdirSync(join(base, "dist"), { recursive: true });
-      const meta = { inputs, routes: routeFiles(chunks) };
-      writeFileSync(join(base, "dist/client-meta.json"), JSON.stringify(meta, null, 2));
+      writeFileSync(join(base, "dist/client-meta.json"), JSON.stringify({ inputs }, null, 2));
+
+      const source = JSON.stringify(routeFiles(chunks));
+      this.emitFile({ type: "asset", fileName: "preloads.json", source });
     },
   };
 }
