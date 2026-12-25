@@ -184,6 +184,7 @@ test("killed on an open question, then in an unsafe tool: the tap still answers,
   await until(() => over(live));
   expect(call(live, "plan.change")).toMatchObject({ end: "interrupted" });
   expect(live.view.items.at(-1)).toMatchObject({ text: expect.stringContaining("interrupted") });
+  expect(await count(live, "turn.open")).toBe(1);
 }, 60_000);
 
 const claude = test.skipIf(!Bun.which("claude"));
@@ -229,6 +230,7 @@ claude(
     expect(live.view.turn).toMatchObject({ end: "done" });
     expect(live.view.items.filter((i) => i.kind === "step")).toHaveLength(1);
     expect(live.view.items.at(-1)).toMatchObject({ text: "I went on." });
+    expect(await count(live, "turn.open")).toBe(1);
     expect(JSON.stringify(api.requests.at(-1)?.messages)).toContain("Count to two hundred");
   },
   60_000,
