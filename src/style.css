@@ -1,1 +1,93 @@
 /* Add app styles here. */
+.hs {
+  max-width: 640px;
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+  color: #111;
+  background: #fff;
+}
+/* The end of the log stays in view as it grows. */
+.hs-log {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column-reverse;
+}
+.hs p {
+  margin: 8px 0;
+}
+.hs .hs-user {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 85%;
+  padding: 6px 12px;
+  background: #eef1f4;
+}
+.hs-card {
+  border: 1px solid #111;
+  padding: 12px;
+}
+.hs-card h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.hs-surface {
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+  min-width: 0;
+}
+.hs table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+.hs th,
+.hs td {
+  text-align: left;
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid #ddd;
+}
+.hs button,
+.hs select,
+.hs input {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid #111;
+  border-radius: 0;
+  background: #fff;
+  color: #111;
+}
+.hs-card button {
+  margin: 4px 8px 0 0;
+}
+.hs button:disabled {
+  color: #888;
+  border-color: #ccc;
+}
+.hs-call,
+.hs-status {
+  font-size: 13px;
+  color: #555;
+  overflow-wrap: anywhere;
+}
+.hs-child {
+  border-left: 2px solid #d6002a;
+  padding-left: 12px;
+  margin: 8px 0;
+}
+.hs form {
+  display: flex;
+  gap: 8px;
+  padding: 12px 0;
+}
+.hs form input {
+  flex: 1;
+  min-width: 0;
+}

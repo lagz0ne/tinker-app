@@ -9,6 +9,13 @@ import { telemetry } from "~/components/telemetry/index.server";
 
 import { greet } from "@/greet";
 import { greetOps } from "@/greet/greet.server";
+import { claudeCode } from "@/harness/claude.server";
+import { harnessApi } from "@/harness/contract";
+import { harness } from "@/harness/harness.server";
+import { journal } from "@/harness/journal.server";
+import { mcp } from "@/harness/mcp.server";
+import { ownAgent } from "@/harness/own.server";
+import { script, scriptCards } from "@/harness/script.server";
 import { issues } from "@/issues";
 import { issueOps, membersOnly, demoSignIn } from "@/issues/ops.server";
 import { todo } from "@/todo";
@@ -17,11 +24,11 @@ import { todoOps } from "@/todo/ops.server";
 import { pageRows } from "./page.server";
 import { pages, paths } from "./pages";
 
-/** The env's defaults: the dev port when `PORT` is unset. */
-const defaults = { PORT: "4318" };
+/** The env's defaults: the dev port, the harness's log, and the Claude Code program. */
+const defaults = { PORT: "4318", HARNESS_FILE: "harness.db", HARNESS_CLAUDE: "claude" };
 
 /** The host starts the server; importing this command opens nothing. */
-export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) => {
+export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit }) => {
   if (args.length) {
     stderr.write("Usage: bun cmds/host.ts\n");
     exit(64);
@@ -50,23 +57,39 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   // attaches to it. A tab picks the wire per feature.
   const rpc = http.server({
     path: "/rpc",
-    services: [greet.api, todo.board, todo.api, issues.board, issues.api],
+    services: [greet.api, todo.board, todo.api, issues.board, issues.api, harnessApi],
     origin,
   });
   const socket = ws.server({ server: rpc });
+  const settings = { ...defaults, ...env };
+  // The harness: two agents on one log. The scripted model stands in for a real one.
+  const model = script({});
+  const own = ownAgent({
+    model: model.think,
+    tools: [model.readUsage, model.changePlan],
+    cards: scriptCards,
+  });
+  const claude = claudeCode({ command: [settings.HARNESS_CLAUDE], env, folder: cwd });
+  const main = harness({ agents: [own.turn, claude.turn], names: ["tinker", "claude-code"] });
   const table = routes({
     stop: signal,
     table: {
       "GET /api/health": health,
       "POST /api/telemetry": sink.route,
+      // The question tool for an outside agent, one address a turn.
+      "POST /api/mcp/{token}": mcp.handle,
+      "GET /api/mcp/{token}": mcp.handle,
       ...pageRows,
     },
   });
   const app = createScope({
     signal,
     capsules: [
+      // First, so its loop starts after the port is open: a turn that a crash cut goes on at
+      // once, and Claude Code calls this server.
+      main,
       serve({
-        port: Number({ ...defaults, ...env }.PORT),
+        port: Number(settings.PORT),
         pages,
         websocket: socket,
         handlers: [rpc, table],
@@ -82,6 +105,18 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The issue board: each part goes to its team's members; every call needs a viewer.
       issues.board({ serve: true, onStart: [demoSignIn, membersOnly] }),
       issues.api({ implement: issueOps, onStart: [demoSignIn] }),
+      journal({ file: settings.HARNESS_FILE }),
+      model,
+      own,
+      claude,
+      mcp,
+      harnessApi({
+        implement: {
+          "thread.events": main.events,
+          "thread.send": main.send,
+          "surface.act": main.act,
+        },
+      }),
       rpc,
       socket,
       table,

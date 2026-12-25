@@ -10,3 +10,5 @@ tests/.gen-*/
 .tinker/
 dev.db
 dev.db-*
+harness.db
+harness.db-*

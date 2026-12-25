@@ -18,12 +18,16 @@
     "check:plain": "tinker check"
   },
   "dependencies": {
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@tanstack/react-router": "1.171.0",
     "@tinkered/bun": "^0.54.1",
     "@tinkered/core": "^0.54.1",
     "@tinkered/react": "^0.54.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "react-markdown": "^10.1.0",
     "reylo": "0.13.0",
     "zod": "^4.0.0"
   },

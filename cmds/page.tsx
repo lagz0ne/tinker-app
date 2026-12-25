@@ -7,6 +7,8 @@ import { z } from "zod/mini";
 import { TinkerError, TinkerNotFound } from "~/base/fallbacks";
 
 import { greet } from "@/greet";
+import { harnessPage } from "@/harness/client";
+import { harnessApi } from "@/harness/contract";
 import { issues } from "@/issues";
 import { routeTree } from "@/routeTree.gen";
 import { todo } from "@/todo";
@@ -44,6 +46,9 @@ export const pageCapsules = ({ rpc, live, first }: Links) => [
   // The issue board: the team's parts over the socket, and its calls.
   issues.board({ read: live }),
   issues.api({ remote: live }),
+  // The harness: one stream a thread, and two calls.
+  harnessApi({ remote: live }),
+  harnessPage,
 ];
 
 /** `ready` is the started scope: with it, the first draw waits for nothing, as SSR needs. */

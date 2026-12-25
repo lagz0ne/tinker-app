@@ -8,6 +8,7 @@ import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as TinkerRouteImport } from "./routes/tinker";
 import { Route as TodoRouteImport } from "./routes/todo";
+import { Route as HarnessThreadRouteImport } from "./routes/harness.$thread";
 import { Route as IssuesIndexRouteImport } from "./routes/issues.index";
 import { Route as IssuesTeamRouteImport } from "./routes/issues.$team";
 import { Route as IssuesTeamIdRouteImport } from "./routes/issues.$team.$id";
@@ -25,6 +26,11 @@ const TinkerRoute = TinkerRouteImport.update({
 const TodoRoute = TodoRouteImport.update({
   id: "/todo",
   path: "/todo",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const HarnessThreadRoute = HarnessThreadRouteImport.update({
+  id: "/harness/$thread",
+  path: "/harness/$thread",
   getParentRoute: () => rootRouteImport,
 } as any);
 const IssuesIndexRoute = IssuesIndexRouteImport.update({
@@ -47,6 +53,7 @@ export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/tinker": typeof TinkerRoute;
   "/todo": typeof TodoRoute;
+  "/harness/$thread": typeof HarnessThreadRoute;
   "/issues/$team": typeof IssuesTeamRouteWithChildren;
   "/issues/": typeof IssuesIndexRoute;
   "/issues/$team/$id": typeof IssuesTeamIdRoute;
@@ -55,6 +62,7 @@ export interface FileRoutesByTo {
   "/": typeof IndexRoute;
   "/tinker": typeof TinkerRoute;
   "/todo": typeof TodoRoute;
+  "/harness/$thread": typeof HarnessThreadRoute;
   "/issues/$team": typeof IssuesTeamRouteWithChildren;
   "/issues": typeof IssuesIndexRoute;
   "/issues/$team/$id": typeof IssuesTeamIdRoute;
@@ -64,6 +72,7 @@ export interface FileRoutesById {
   "/": typeof IndexRoute;
   "/tinker": typeof TinkerRoute;
   "/todo": typeof TodoRoute;
+  "/harness/$thread": typeof HarnessThreadRoute;
   "/issues/$team": typeof IssuesTeamRouteWithChildren;
   "/issues/": typeof IssuesIndexRoute;
   "/issues/$team/$id": typeof IssuesTeamIdRoute;
@@ -74,6 +83,7 @@ export interface FileRouteTypes {
     | "/"
     | "/tinker"
     | "/todo"
+    | "/harness/$thread"
     | "/issues/$team"
     | "/issues/"
     | "/issues/$team/$id";
@@ -82,6 +92,7 @@ export interface FileRouteTypes {
     | "/"
     | "/tinker"
     | "/todo"
+    | "/harness/$thread"
     | "/issues/$team"
     | "/issues"
     | "/issues/$team/$id";
@@ -90,6 +101,7 @@ export interface FileRouteTypes {
     | "/"
     | "/tinker"
     | "/todo"
+    | "/harness/$thread"
     | "/issues/$team"
     | "/issues/"
     | "/issues/$team/$id";
@@ -99,6 +111,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   TinkerRoute: typeof TinkerRoute;
   TodoRoute: typeof TodoRoute;
+  HarnessThreadRoute: typeof HarnessThreadRoute;
   IssuesTeamRoute: typeof IssuesTeamRouteWithChildren;
   IssuesIndexRoute: typeof IssuesIndexRoute;
 }
@@ -124,6 +137,13 @@ declare module "@tanstack/react-router" {
       path: "/todo";
       fullPath: "/todo";
       preLoaderRoute: typeof TodoRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/harness/$thread": {
+      id: "/harness/$thread";
+      path: "/harness/$thread";
+      fullPath: "/harness/$thread";
+      preLoaderRoute: typeof HarnessThreadRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/issues/": {
@@ -166,6 +186,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   TinkerRoute: TinkerRoute,
   TodoRoute: TodoRoute,
+  HarnessThreadRoute: HarnessThreadRoute,
   IssuesTeamRoute: IssuesTeamRouteWithChildren,
   IssuesIndexRoute: IssuesIndexRoute,
 };
