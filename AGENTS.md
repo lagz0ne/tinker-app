@@ -38,9 +38,10 @@ Before editing files for a substantial task:
    per operation and exit, with the cells the
    tests saw it write.
    After you change an operation or a test, run
-   `bunx tinker check --write`, read the diff of
-   both files, and commit them. A changed line
-   you did not mean is a bug: fix the code.
+   `bunx --no-install tinker check --write`, read
+   the diff of both files, and commit them. A
+   changed line you did not mean is a bug: fix
+   the code.
    Do not delete an assert and write the file
    again to make a finding go away.
    A finding is one line, then its fix:
