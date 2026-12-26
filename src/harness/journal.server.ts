@@ -7,7 +7,8 @@ import { bodyShape, eventShape } from "./contract";
 import { emptyView, fold } from "./view";
 
 // The durable part: one append-only log per thread, in SQLite. A write is on disk before anyone
-// hears of it, so what a reader saw is still there after a crash.
+// hears of it, so what a reader saw is still there after a crash. A consumer in another process
+// has a copy in memory, which the server's log fills.
 
 /** The log's file; `:memory:` keeps nothing past the process. */
 const file = tag<string>({ label: "journal.file", default: ":memory:" });
@@ -24,16 +25,49 @@ const store = resource({
       thread TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
       body TEXT NOT NULL, PRIMARY KEY (thread, seq)) WITHOUT ROWID`);
 
+    // One row a thread: what the log says about its work, and who holds it. A line and its row
+    // change in one transaction. `lease` only grows, so an old holder is known by its number.
+    db.exec(`CREATE TABLE IF NOT EXISTS threads (
+      thread TEXT PRIMARY KEY, agent TEXT, doing TEXT, said INTEGER NOT NULL DEFAULT 0,
+      through INTEGER NOT NULL DEFAULT 0, lease INTEGER NOT NULL DEFAULT 0, consumer TEXT,
+      until INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0,
+      seq INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
+    // A thread has work when a turn is open, or when no turn took its last submission.
+    const due = "(doing IS NOT NULL OR said > through)";
+
     return {
+      atomic: <T>(change: () => T) => db.transaction(change).immediate(),
       add: db.query(`INSERT INTO events
         SELECT $thread, coalesce(max(seq), 0) + 1, $at, $kind, $body
         FROM events WHERE thread = $thread RETURNING seq`),
+      copy: db.query(`INSERT OR IGNORE INTO events VALUES ($thread, $seq, $at, $kind, $body)`),
       after: db.query("SELECT * FROM events WHERE thread = $thread AND seq > $after ORDER BY seq"),
-      // A thread has work when a turn is open, or when no turn took its last submission.
-      due: db.query(`SELECT thread FROM events GROUP BY thread HAVING
-        sum(kind = 'turn.open') > sum(kind = 'turn.close') OR
-        max(iif(kind = 'user', seq, 0)) >
-          max(iif(kind = 'turn.close', json_extract(body, '$.through'), 0))`),
+      said: db.query(`INSERT INTO threads (thread, agent, said) VALUES ($thread, $agent, $seq)
+        ON CONFLICT DO UPDATE SET agent = coalesce($agent, agent), said = $seq`),
+      opened: db.query("UPDATE threads SET doing = $agent WHERE thread = $thread"),
+      closed: db.query(
+        "UPDATE threads SET doing = NULL, through = $through WHERE thread = $thread",
+      ),
+      /** The oldest thread with work that no one holds, for one of these agents. A consumer whose
+       * lease ran out while its take waited may be frozen: it must ask again for that thread. */
+      free: db.query(`SELECT thread, lease, coalesce(doing, agent, $first) AS agent FROM threads
+        WHERE ${due} AND until <= $now
+          AND coalesce(doing, agent, $first) IN (SELECT value FROM json_each($agents))
+          AND NOT (consumer IS $consumer AND until > $asked)
+        ORDER BY said LIMIT 1`),
+      /** When the next lease on a thread with work ends. */
+      ends: db.query(`SELECT min(until) AS at FROM threads WHERE ${due} AND until > $now`),
+      grant: db.query(`UPDATE threads SET lease = $lease, consumer = $consumer, until = $until,
+        told = 0, seq = 0 WHERE thread = $thread`),
+      held: db.query("SELECT told, seq FROM threads WHERE thread = $thread AND lease = $lease"),
+      extend: db.query(`UPDATE threads SET until = $until
+        WHERE thread = $thread AND lease = $lease RETURNING lease`),
+      heard: db.query("UPDATE threads SET told = $told, seq = $seq WHERE thread = $thread"),
+      leave: db.query(`UPDATE threads SET until = 0, lease = lease + 1
+        WHERE thread = $thread AND lease = $lease RETURNING lease`),
+      forget: db.query(
+        "UPDATE threads SET until = 0, lease = lease + 1 WHERE consumer = $consumer",
+      ),
     };
   },
 });
@@ -53,22 +87,49 @@ const heads = data({
   key: (head) => ({ thread: head.thread }),
 });
 
-/** Threads with work, oldest first. The pump takes them. */
-const queue = data<readonly string[]>({ label: "journal.queue", initial: [] });
+/** Changes when a thread can be free with work: a taker that waits looks again. */
+const stirs = data({ label: "journal.stirs", initial: 0 });
 
+/** What a line says about the thread's work: a submission waits, a turn runs, or a turn ended. */
+const note = operation({
+  label: "journal.note",
+  input: z.object({ thread: z.string(), seq: z.number(), body: bodyShape }),
+  depends: { store },
+  run: ({ store }, { input: { thread: $thread, seq: $seq, body } }) => {
+    if (body.kind === "user") store.said.run({ $thread, $seq, $agent: body.agent ?? null });
+    if (body.kind === "turn.open") store.opened.run({ $thread, $agent: body.agent });
+    if (body.kind === "turn.close") store.closed.run({ $thread, $through: body.through });
+  },
+});
+
+const seqRow = z.object({ seq: z.number() });
+
+/** Puts one line on the log. What it says about the thread's work goes with it. */
 const append = operation({
   label: "journal.append",
   input: z.object({ thread: z.string(), body: bodyShape }),
-  depends: { store, heads: heads.atScope.controller },
-  run: ({ store, heads }, { input: { thread, body }, clock }) => {
-    const at = clock.currentTimeMillis();
-    const { seq } = z
-      .object({ seq: z.number() })
-      .parse(
-        store.add.get({ $thread: thread, $at: at, $kind: body.kind, $body: JSON.stringify(body) }),
-      );
+  depends: { store, note, heads: heads.atScope.controller },
+  run: ({ store, note, heads }, { input: { thread, body }, clock }) => {
+    const line = { $thread: thread, $at: clock.currentTimeMillis(), $kind: body.kind };
+    const { seq } = store.atomic(() => {
+      const added = seqRow.parse(store.add.get({ ...line, $body: JSON.stringify(body) }));
+      note.run({ input: { thread, seq: added.seq, body } });
+      return added;
+    });
     heads.set({ thread, seq });
     return seq;
+  },
+});
+
+/** Puts a line of the server's log on a consumer's copy, under the number it has there. */
+const copy = operation({
+  label: "journal.copy",
+  input: eventShape,
+  depends: { store, heads: heads.atScope.controller },
+  run: ({ store, heads }, { input: { thread, seq, at, body } }) => {
+    const line = { $thread: thread, $seq: seq, $at: at, $kind: body.kind };
+    store.copy.run({ ...line, $body: JSON.stringify(body) });
+    heads.set({ thread, seq });
   },
 });
 
@@ -144,75 +205,40 @@ const outcome = operation({
   },
 });
 
-/** Puts a submission on the log, and the thread in the queue. */
+/** Wakes the takers that wait for work. */
+const stir = operation({
+  label: "journal.stir",
+  depends: { stirs: stirs.atScope.controller },
+  run: ({ stirs }) => stirs.update((n) => n + 1),
+});
+
+/** Waits until a thread can be free: new work, a thread given back, or the end of a lease. */
+const idle = operation({
+  label: "journal.idle",
+  input: z.object({ ms: z.number(), until: z.instanceof(AbortSignal) }),
+  depends: { stirs: stirs.atScope.controller },
+  run: async ({ stirs }, { input: { ms, until }, clock }) => {
+    const woken = new AbortController();
+    const off = stirs.watch(() => woken.abort());
+    await clock.sleep(ms, AbortSignal.any([until, woken.signal])).catch(() => undefined);
+    off();
+  },
+});
+
+/** Puts a submission on the log, and wakes a taker. */
 const submit = operation({
   label: "journal.submit",
   input: z.object({ thread: z.string(), body: bodyShape }),
-  depends: { append, queue: queue.atScope.controller },
-  run: ({ append, queue }, { input }) => {
+  depends: { append, stir },
+  run: ({ append, stir }, { input }) => {
     const seq = append.run({ input });
-    queue.update((list) => (list.includes(input.thread) ? list : [...list, input.thread]));
+    stir.run();
     return seq;
-  },
-});
-
-/** After a start: the threads that the last process left with work. */
-const recover = operation({
-  label: "journal.recover",
-  depends: { store, queue: queue.atScope.controller },
-  run: ({ store, queue }) => {
-    const threads = store.due.all().map((each) => z.object({ thread: z.string() }).parse(each));
-    queue.set(threads.map((each) => each.thread));
-  },
-});
-
-/** Threads that a worker holds. One worker a thread, so its turns never overlap. */
-const busy = data<readonly string[]>({ label: "journal.busy", initial: [] });
-
-/** Waits for queued threads that no worker holds, and holds them. */
-const take = operation({
-  label: "journal.take",
-  input: z.object({ until: z.instanceof(AbortSignal) }),
-  depends: { queue: queue.atScope.controller, busy: busy.atScope.controller },
-  run: async ({ queue, busy }, { input: { until } }) => {
-    const free = () => queue.get().filter((thread) => !busy.get().includes(thread));
-    const woken = Promise.withResolvers<void>();
-    const look = () => {
-      if (until.aborted || free().length) woken.resolve();
-    };
-    const offs = [queue.watch(look), busy.watch(look)];
-    until.addEventListener("abort", look, { once: true });
-    look();
-
-    await woken.promise;
-    for (const off of offs) off();
-    until.removeEventListener("abort", look);
-    if (until.aborted) return [];
-
-    const taken = free();
-    queue.update((list) => list.filter((thread) => !taken.includes(thread)));
-    busy.update((list) => [...list, ...taken]);
-    return taken;
-  },
-});
-
-const release = operation({
-  label: "journal.release",
-  input: z.object({ thread: z.string() }),
-  depends: { busy: busy.atScope.controller },
-  run: ({ busy }, { input }) => {
-    busy.update((list) => list.filter((thread) => thread !== input.thread));
   },
 });
 
 export const journal = capsule({
   label: "journal",
   config: { file },
-  exports: { append, read, view, grown, outcome, submit, take, release },
-  hooks: {
-    async start({ next, run }) {
-      await run(recover, {}, { role: "setup", explain: "Finds the work a crash left" });
-      await next();
-    },
-  },
+  exports: { store, append, copy, read, view, grown, outcome, submit, stir, idle },
 });

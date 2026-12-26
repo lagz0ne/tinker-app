@@ -173,7 +173,7 @@ function Status({ view, lost }: { view: View; lost: boolean }) {
   const works = waits ? "waits for you" : "works";
   return (
     <p className="hs-status">
-      {turn.agent}: {turn.end ?? works} {turn.note}
+      {turn.agent} on {view.holder}: {turn.end ?? works} {turn.note}
     </p>
   );
 }

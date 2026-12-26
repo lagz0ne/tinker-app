@@ -7,6 +7,7 @@ import { askName, type Call } from "./contract";
 import { journal } from "./journal.server";
 import { type Card, type Message, model, tool, toolCard } from "./model.server";
 import type { Asked, Step, View } from "./view";
+import { worker } from "./worker.server";
 
 // Our own agent. Its loop keeps no state: each round reads the log and does the next thing. So a
 // restart and a normal round are the same code.
@@ -79,23 +80,24 @@ const messages = operation({
 /** The agent call loop: a child thread with a log of its own, so it also outlives a crash. */
 const delegate = operation({
   label: "own.delegate",
-  input: z.object({ child: z.string(), task: delegateInput, until: z.instanceof(AbortSignal) }),
-  depends: { view: journal.view, submit: journal.submit, grown: journal.grown },
-  run: async ({ view, submit, grown }, { input: { child, task, until } }) => {
-    if (!view.run({ input: { thread: child } }).seq) {
-      submit.run({
-        input: { thread: child, body: { kind: "user", text: task.task, agent: task.agent } },
-      });
-    }
-
+  input: z.object({ child: z.string(), until: z.instanceof(AbortSignal) }),
+  depends: { view: journal.view, grown: journal.grown, follow: worker.followThread },
+  run: async ({ view, grown, follow }, { input: { child, until } }) => {
+    const over = new AbortController();
+    const following = follow.run({
+      input: { thread: child, until: AbortSignal.any([until, over.signal]) },
+    });
     while (!until.aborted) {
       const now = view.run({ input: { thread: child } });
       if (now.turn?.end) {
+        over.abort();
+        await following;
         const reply = now.items.findLast((i): i is Step => i.kind === "step")?.text ?? "";
         return { kind: "ended" as const, end: now.turn.end, reply, note: now.turn.note };
       }
       await grown.run({ input: { thread: child, after: now.seq, until } });
     }
+    await following;
     return { kind: "stopped" as const };
   },
 });
@@ -137,13 +139,18 @@ const useTool = operation({
 const useAgent = operation({
   label: "own.useAgent",
   input: callInput,
-  depends: { delegate },
-  run: async ({ delegate }, { input: { thread, call, until } }): Promise<Outcome | undefined> => {
+  depends: { handOver: worker.handOver, delegate },
+  run: async (
+    { handOver, delegate },
+    { input: { thread, call, until } },
+  ): Promise<Outcome | undefined> => {
     const task = delegateInput.safeParse(call.input);
     if (!task.success) return { end: "failed", result: task.error.message };
 
-    const child = `${thread}~${call.call}`;
-    const got = await delegate.run({ input: { child, task: task.data, until } });
+    const handed = await handOver.run({ input: { thread, call: call.call, ...task.data } });
+    if (handed.kind === "no-agent") return { end: "failed", result: "There is no such agent." };
+
+    const got = await delegate.run({ input: { child: handed.thread, until } });
     if (got.kind === "stopped") return undefined;
     return { end: got.end === "done" ? "done" : "failed", result: got.note ?? got.reply };
   },
@@ -153,14 +160,14 @@ const useAgent = operation({
 const work = operation({
   label: "own.work",
   input: callInput,
-  depends: { useTool, useAgent, append: journal.append },
-  run: async ({ useTool, useAgent, append }, { input }) => {
+  depends: { useTool, useAgent, write: worker.write },
+  run: async ({ useTool, useAgent, write }, { input }) => {
     const { thread, call, until } = input;
     const use = call.name === "delegate" ? useAgent : useTool;
     const got = await use.run({ input });
     if (!got || (until.aborted && got.end === "failed")) return;
 
-    append.run({ input: { thread, body: { kind: "call.outcome", call: call.call, ...got } } });
+    await write.run({ input: { thread, line: { kind: "call.outcome", call: call.call, ...got } } });
   },
 });
 
@@ -174,16 +181,18 @@ const calls = operation({
     view: z.custom<View>(),
     until: z.instanceof(AbortSignal),
   }),
-  depends: { append: journal.append, ask, work },
-  run: async ({ append, ask, work }, { input: { thread, turn, calls, view, until } }) => {
+  depends: { write: worker.write, ask, work },
+  run: async ({ write, ask, work }, { input: { thread, turn, calls, view, until } }) => {
     await Promise.all(
-      calls.map((call) => {
+      calls.map(async (call) => {
         const cut = view.items.some((item) => item.id === call.call);
         if (call.name === askName) {
           return ask.run({ input: { thread, turn, call, open: cut, until } });
         }
 
-        if (!cut) append.run({ input: { thread, body: { kind: "call.intent", turn, ...call } } });
+        if (!cut) {
+          await write.run({ input: { thread, line: { kind: "call.intent", turn, ...call } } });
+        }
         return work.run({ input: { thread, call, cut, until } });
       }),
     );
@@ -202,23 +211,24 @@ const think = operation({
   depends: {
     model,
     cards: toolCard.all,
-    append: journal.append,
+    write: worker.write,
+    say: worker.say,
     view: journal.view,
     messages,
   },
   run: async (deps, { input: { thread, turn, step, until } }) => {
-    const { model, cards, append, view, messages } = deps;
-    append.run({ input: { thread, body: { kind: "step.intent", turn, step } } });
+    const { model, cards, write, say, view, messages } = deps;
+    await write.run({ input: { thread, line: { kind: "step.intent", turn, step } } });
     const reply = await model.run({
       input: {
         messages: messages.run({ input: { view: view.run({ input: { thread } }) } }),
         cards: [...builtIn, ...cards],
-        say: (text) => append.run({ input: { thread, body: { kind: "text", step, text } } }),
+        say: (text) => say.run({ input: { thread, line: { kind: "text", step, text } } }),
         until,
       },
     });
     const calls = reply.calls.map((call, at) => ({ ...call, call: `${step}/${at}` }));
-    append.run({ input: { thread, body: { kind: "step.outcome", step, calls } } });
+    await write.run({ input: { thread, line: { kind: "step.outcome", step, calls } } });
   },
 });
 

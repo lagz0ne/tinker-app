@@ -47,6 +47,8 @@ export type View = {
   readonly turn?: Turn;
   /** The agent the last submission named. */
   readonly agent?: string;
+  /** The consumer that took the thread last. */
+  readonly holder?: string;
   /** The last submission that a turn took. */
   readonly through: number;
   readonly sessions: Readonly<Record<string, string>>;
@@ -63,6 +65,7 @@ const foldTurn = operation({
   run: (_, { input: { view, event } }): Partial<View> => {
     const { body } = event;
     if (body.kind === "user") return { agent: body.agent ?? view.agent };
+    if (body.kind === "taken") return { holder: body.consumer };
     if (body.kind === "turn.open") return { turn: { id: body.turn, agent: body.agent } };
     if (body.kind === "session") {
       return { sessions: { ...view.sessions, [body.agent]: body.session } };

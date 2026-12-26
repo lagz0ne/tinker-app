@@ -13,9 +13,12 @@ import { claudeCode } from "@/harness/claude.server";
 import { harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
+import { here } from "@/harness/lease.server";
 import { mcp } from "@/harness/mcp.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
+import { workApi } from "@/harness/work";
+import { worker } from "@/harness/worker.server";
 import { issues } from "@/issues";
 import { issueOps, membersOnly, demoSignIn } from "@/issues/ops.server";
 import { todo } from "@/todo";
@@ -24,8 +27,15 @@ import { todoOps } from "@/todo/ops.server";
 import { pageRows } from "./page.server";
 import { pages, paths } from "./pages";
 
-/** The env's defaults: the dev port, the harness's log, and the Claude Code program. */
-const defaults = { PORT: "4318", HARNESS_FILE: "harness.db", HARNESS_CLAUDE: "claude" };
+/** The env's defaults: the dev port, the harness's log, and the Claude Code program. With
+ * `HARNESS_HERE=no` the server runs no agent itself: only consumers from outside do. */
+const defaults = {
+  PORT: "4318",
+  HARNESS_FILE: "harness.db",
+  HARNESS_CLAUDE: "claude",
+  HARNESS_HERE: "yes",
+  HARNESS_LEASE_MS: "15000",
+};
 
 /** The host starts the server; importing this command opens nothing. */
 export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit }) => {
@@ -57,7 +67,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
   // attaches to it. A tab picks the wire per feature.
   const rpc = http.server({
     path: "/rpc",
-    services: [greet.api, todo.board, todo.api, issues.board, issues.api, harnessApi],
+    services: [greet.api, todo.board, todo.api, issues.board, issues.api, harnessApi, workApi],
     origin,
   });
   const socket = ws.server({ server: rpc });
@@ -70,7 +80,23 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     cards: scriptCards,
   });
   const claude = claudeCode({ command: [settings.HARNESS_CLAUDE], env, folder: cwd });
-  const main = harness({ agents: [own.turn, claude.turn], names: ["tinker", "claude-code"] });
+  const names = ["tinker", "claude-code"];
+  const main = harness({
+    names,
+    workToken: env.HARNESS_TOKEN,
+    leaseMs: Number(settings.HARNESS_LEASE_MS),
+  });
+  const inside = worker({
+    consumer: here,
+    agents: [own.turn, claude.turn],
+    names,
+    take: main.take,
+    beat: main.beat,
+    tell: main.tell,
+    hand: main.hand,
+    leave: main.leave,
+    follow: worker.stay,
+  });
   const table = routes({
     stop: signal,
     table: {
@@ -87,6 +113,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     capsules: [
       // First, so its loop starts after the port is open: a turn that a crash cut goes on at
       // once, and Claude Code calls this server.
+      ...[inside].filter(() => settings.HARNESS_HERE === "yes"),
       main,
       serve({
         port: Number(settings.PORT),
@@ -116,6 +143,16 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
           "thread.send": main.send,
           "surface.act": main.act,
         },
+      }),
+      workApi({
+        implement: {
+          "work.take": main.take,
+          "work.beat": main.beat,
+          "work.tell": main.tell,
+          "work.hand": main.hand,
+          "work.leave": main.leave,
+        },
+        onStart: [main.consumersOnly],
       }),
       rpc,
       socket,

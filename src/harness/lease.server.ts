@@ -1,0 +1,173 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
+import { operation, resource, tag, transport } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { journal } from "./journal.server";
+import { takeShape, workApi } from "./work";
+
+// The server's side of the work: who holds a thread, and until when. All of it is on disk, next to
+// the log, so a restart of the server takes no thread from a consumer that still works.
+
+/** The agents that a person can name. A consumer says itself which of them it has. */
+export const known = tag<string>({ label: "harness.known" });
+/** How long a lease holds without a beat. */
+export const leaseMs = tag<number>({ label: "harness.leaseMs", default: 15_000 });
+/** How long one `take` waits for work. */
+export const waitMs = tag<number>({ label: "harness.waitMs", default: 20_000 });
+/** What a consumer must send as its token. With none set, no consumer from outside comes in. */
+export const workToken = tag<string>({ label: "harness.workToken", default: "", secret: true });
+
+/** Aborts when the server begins to close. */
+const stopping = resource({ label: "harness.stopping", factory: (_, { closing }) => closing });
+
+const digest = operation({
+  label: "harness.digest",
+  input: z.string(),
+  run: (_, { input }) => createHash("sha256").update(input).digest(),
+});
+
+/** Lets in a consumer that has the token. */
+export const consumersOnly = operation({
+  label: "harness.consumersOnly",
+  input: transport.hook.start,
+  depends: { workToken, digest },
+  run: ({ workToken, digest }, { input }) => {
+    const given = digest.run({ input: input.meta.token ?? "" });
+    if (workToken && timingSafeEqual(given, digest.run({ input: workToken }))) return undefined;
+    return input.refuse({ token: true });
+  },
+});
+
+const freeRow = z.nullable(z.object({ thread: z.string(), lease: z.number(), agent: z.string() }));
+
+/** Gives out the oldest free thread. The number goes up with each grant. */
+const grant = operation({
+  label: "harness.grant",
+  input: z.extend(takeShape, { asked: z.number() }),
+  depends: { names: known.all, leaseMs, store: journal.store, append: journal.append },
+  run: ({ names, leaseMs, store, append }, { input: { consumer, agents, asked }, clock }) => {
+    const now = clock.currentTimeMillis();
+    return store.atomic(() => {
+      const free = freeRow.parse(
+        store.free.get({
+          $now: now,
+          $asked: asked,
+          $consumer: consumer,
+          $first: names[0] ?? "",
+          $agents: JSON.stringify(agents),
+        }),
+      );
+      if (!free) return { kind: "none" as const };
+
+      const { thread, agent } = free;
+      const number = free.lease + 1;
+      const hold = { $lease: number, $consumer: consumer, $until: now + leaseMs };
+      store.grant.run({ $thread: thread, ...hold });
+      append.run({ input: { thread, body: { kind: "taken", consumer, lease: number } } });
+      return { kind: "lease" as const, lease: { thread, number }, ms: leaseMs, agent };
+    });
+  },
+});
+
+export const take = operation({
+  label: "harness.takeWork",
+  input: workApi["work.take"].input,
+  depends: { grant, idle: journal.idle, waitMs, store: journal.store, stopping },
+  run: async ({ grant, idle, waitMs, store, stopping }, { input, clock, signal }) => {
+    const until = AbortSignal.any([signal, stopping]);
+    const asked = clock.currentTimeMillis();
+    const end = asked + waitMs;
+    while (!until.aborted) {
+      const got = grant.run({ input: { ...input, asked } });
+      if (got.kind === "lease") return got;
+
+      const now = clock.currentTimeMillis();
+      if (now >= end) break;
+      const { at } = z.object({ at: z.nullable(z.number()) }).parse(store.ends.get({ $now: now }));
+      await idle.run({ input: { ms: Math.min(end, at ?? end) - now, until } });
+    }
+    return { kind: "none" as const };
+  },
+});
+
+export const beat = operation({
+  label: "harness.beat",
+  input: workApi["work.beat"].input,
+  depends: { leaseMs, store: journal.store },
+  run: async ({ leaseMs, store }, { input: { lease }, clock }) => {
+    const until = clock.currentTimeMillis() + leaseMs;
+    const row = { $thread: lease.thread, $lease: lease.number, $until: until };
+    return store.extend.get(row) ? { kind: "held" as const } : { kind: "gone" as const };
+  },
+});
+
+const heldRow = z.nullable(z.object({ told: z.number(), seq: z.number() }));
+
+/** Writes a consumer's lines, and the number of the tell, in one transaction. */
+export const tell = operation({
+  label: "harness.tell",
+  input: workApi["work.tell"].input,
+  depends: { store: journal.store, append: journal.append },
+  run: async ({ store, append }, { input: { lease, count, lines } }) => {
+    const { thread, number } = lease;
+    return store.atomic(() => {
+      const held = heldRow.parse(store.held.get({ $thread: thread, $lease: number }));
+      if (!held) return { kind: "gone" as const };
+      if (count <= held.told) return { kind: "told" as const, seq: held.seq };
+
+      let { seq } = held;
+      for (const body of lines) seq = append.run({ input: { thread, body } });
+      store.heard.run({ $thread: thread, $told: count, $seq: seq });
+      return { kind: "told" as const, seq };
+    });
+  },
+});
+
+export const hand = operation({
+  label: "harness.hand",
+  input: workApi["work.hand"].input,
+  depends: {
+    names: known.all,
+    store: journal.store,
+    view: journal.view,
+    submit: journal.submit,
+  },
+  run: async ({ names, store, view, submit }, { input: { lease, call, agent, task } }) => {
+    if (!store.held.get({ $thread: lease.thread, $lease: lease.number })) {
+      return { kind: "gone" as const };
+    }
+    if (!names.includes(agent)) return { kind: "no-agent" as const };
+
+    const thread = `${lease.thread}~${call}`;
+    if (!view.run({ input: { thread } }).seq) {
+      submit.run({ input: { thread, body: { kind: "user", text: task, agent } } });
+    }
+    return { kind: "handed" as const, thread };
+  },
+});
+
+export const leave = operation({
+  label: "harness.leave",
+  input: workApi["work.leave"].input,
+  depends: { store: journal.store, stir: journal.stir },
+  run: async ({ store, stir }, { input: { lease } }) => {
+    if (!store.leave.get({ $thread: lease.thread, $lease: lease.number })) {
+      return { kind: "gone" as const };
+    }
+    stir.run();
+    return { kind: "left" as const };
+  },
+});
+
+/** The name of the consumer inside the server. */
+export const here = "server";
+
+/** After a start: what the consumer inside the last process held is free at once. */
+export const forget = operation({
+  label: "harness.forget",
+  depends: { store: journal.store },
+  run: ({ store }) => {
+    store.forget.run({ $consumer: here });
+  },
+});

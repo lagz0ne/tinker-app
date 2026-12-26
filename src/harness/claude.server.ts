@@ -8,6 +8,7 @@ import { askName } from "./contract";
 import { journal } from "./journal.server";
 import { openDoor, shutDoor } from "./mcp.server";
 import type { Asked, View } from "./view";
+import { worker } from "./worker.server";
 
 // Claude Code as an agent. It keeps its own loop, tools and session; we send it the person's
 // words, write what it does on our log, and give it one tool of ours: the question.
@@ -27,14 +28,14 @@ const env = tag<Readonly<Record<string, string | undefined>>>({
 const settleCut = operation({
   label: "claude.settleCut",
   input: z.object({ thread: z.string(), items: z.custom<View["items"]>() }),
-  depends: { append: journal.append },
-  run: ({ append }, { input: { thread, items } }) => {
+  depends: { write: worker.write },
+  run: async ({ write }, { input: { thread, items } }) => {
     const open = items.filter((i): i is Asked => i.kind === "call" && !i.end);
     for (const { id: call } of open) {
-      append.run({
+      await write.run({
         input: {
           thread,
-          body: { kind: "call.outcome", call, end: "interrupted", result: "The server stopped." },
+          line: { kind: "call.outcome", call, end: "interrupted", result: "The server stopped." },
         },
       });
     }
@@ -131,14 +132,15 @@ const steer = operation({
 const hearLine = operation({
   label: "claude.hearLine",
   input: z.object({ running: z.custom<Running>(), text: z.string() }),
-  depends: { readLine, record, append: journal.append },
-  run: ({ readLine, record, append }, { input: { running, text } }) => {
+  depends: { readLine, record, write: worker.write, say: worker.say },
+  run: async ({ readLine, record, write, say }, { input: { running, text } }) => {
     const { thread, writing } = running;
     const line = readLine.run({ input: { text } });
     if (!line) return { kind: "more" as const };
 
     for (const body of record.run({ input: { line, writing } })) {
-      append.run({ input: { thread, body } });
+      if (body.kind === "text") say.run({ input: { thread, line: body } });
+      else await write.run({ input: { thread, line: body } });
     }
     if (line.type !== "result") return { kind: "more" as const };
 
@@ -160,7 +162,7 @@ const hear = operation({
       const texts = (rest + piece).split("\n");
       rest = texts.pop() ?? "";
       for (const text of texts) {
-        const heard = hearLine.run({ input: { running, text } });
+        const heard = await hearLine.run({ input: { running, text } });
         if (heard.kind === "more") continue;
 
         failure = heard.failure;
@@ -190,7 +192,7 @@ const begin = operation({
     const running: Running = { thread, program, writing, seen: through, through };
     if (!resumed) return running;
 
-    settleCut.run({ input: { thread, items } });
+    await settleCut.run({ input: { thread, items } });
     if (!session) return running;
 
     // Its session has the words from before the crash.

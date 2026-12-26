@@ -8,11 +8,13 @@ import { harnessPage } from "@/harness/client";
 import { type Act, harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
+import { here } from "@/harness/lease.server";
 import { askShape, type Message, type Model } from "@/harness/model.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
 import { actText, segments } from "@/harness/surface";
 import { emptyView } from "@/harness/view";
+import { worker } from "@/harness/worker.server";
 
 // The harness as the cmd installs it, with the scripted model, over `memory`.
 
@@ -62,13 +64,26 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     tools: [model.readUsage, model.changePlan],
     cards: scriptCards,
   });
-  const main = harness({ agents: [own.turn], names: ["tinker"] });
+  const names = ["tinker"];
+  const main = harness({ names });
+  const inside = worker({
+    consumer: here,
+    agents: [own.turn],
+    names,
+    take: main.take,
+    beat: main.beat,
+    tell: main.tell,
+    hand: main.hand,
+    leave: main.leave,
+    follow: worker.stay,
+  });
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       journal({ file: ":memory:" }),
       model,
       own,
+      inside,
       main,
       harnessApi({
         implement: {

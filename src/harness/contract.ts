@@ -20,18 +20,23 @@ const turnEnd = z.enum(["done", "failed", "cut"]);
 const callShape = z.object({ call: z.string(), name: z.string(), input: z.unknown() });
 export type Call = z.infer<typeof callShape>;
 
-/**
- * One line of the log. An intent goes in before the work, its outcome after it (a write-ahead
- * log). So after a crash, an intent with no outcome names the work that was cut.
- */
-export const bodyShape = z.discriminatedUnion("kind", [
-  /** A submission: typed text, or an action no one waits for, with its text form. */
-  z.object({
-    kind: z.literal("user"),
-    text: z.string(),
-    agent: z.optional(z.string()),
-    act: z.optional(z.object({ block: z.string(), act: actShape })),
-  }),
+/** A submission: typed text, or an action no one waits for, with its text form. */
+const userLine = z.object({
+  kind: z.literal("user"),
+  text: z.string(),
+  agent: z.optional(z.string()),
+  act: z.optional(z.object({ block: z.string(), act: actShape })),
+});
+
+/** A consumer holds the thread from here on, under a lease with this number. */
+const takenLine = z.object({
+  kind: z.literal("taken"),
+  consumer: z.string(),
+  lease: z.number(),
+});
+
+/** What a consumer writes while it holds a thread. */
+const workLines = [
   z.object({ kind: z.literal("turn.open"), turn: z.string(), agent: z.string() }),
   /** `through`: the last submission the turn took. A later one starts the next turn. */
   z.object({
@@ -53,7 +58,17 @@ export const bodyShape = z.discriminatedUnion("kind", [
   }),
   /** The session of an outside agent: the next turn resumes it. */
   z.object({ kind: z.literal("session"), agent: z.string(), session: z.string() }),
-]);
+] as const;
+
+export const workShape = z.discriminatedUnion("kind", workLines);
+
+export type Work = z.infer<typeof workShape>;
+
+/**
+ * One line of the log. An intent goes in before the work, its outcome after it (a write-ahead
+ * log). So after a crash, an intent with no outcome names the work that was cut.
+ */
+export const bodyShape = z.discriminatedUnion("kind", [userLine, takenLine, ...workLines]);
 
 export type Body = z.infer<typeof bodyShape>;
 

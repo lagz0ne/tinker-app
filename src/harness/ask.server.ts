@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import type { Call } from "./contract";
 import { journal } from "./journal.server";
 import { checkSpec } from "./surface";
+import { worker } from "./worker.server";
 
 export const askInput = z.object({ spec: z.unknown() });
 
@@ -22,16 +23,16 @@ export const ask = operation({
     open: z.boolean(),
     until: z.instanceof(AbortSignal),
   }),
-  depends: { check: checkSpec, append: journal.append, outcome: journal.outcome },
-  run: async ({ check, append, outcome }, { input: { thread, turn, call, open, until } }) => {
-    if (!open) append.run({ input: { thread, body: { kind: "call.intent", turn, ...call } } });
+  depends: { check: checkSpec, write: worker.write, outcome: journal.outcome },
+  run: async ({ check, write, outcome }, { input: { thread, turn, call, open, until } }) => {
+    if (!open) await write.run({ input: { thread, line: { kind: "call.intent", turn, ...call } } });
 
     const given = askInput.safeParse(call.input);
     const checked = check.run({ input: { spec: given.data?.spec } });
     if (checked.kind === "bad") {
       const result = checked.findings;
-      append.run({
-        input: { thread, body: { kind: "call.outcome", call: call.call, end: "failed", result } },
+      await write.run({
+        input: { thread, line: { kind: "call.outcome", call: call.call, end: "failed", result } },
       });
     }
     return outcome.run({ input: { thread, call: call.call, until } });

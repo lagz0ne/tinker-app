@@ -1,7 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { type Body, askName, type Call } from "./contract";
+import { type Work, askName, type Call } from "./contract";
 
 // What Claude Code prints (`--output-format stream-json`), as lines of our log.
 
@@ -61,7 +61,7 @@ export const readLine = operation({
 const fromPiece = operation({
   label: "claude.fromPiece",
   input: z.object({ event: pieceShape, writing: z.custom<Writing>() }),
-  run: (_, { input: { event, writing } }): readonly Body[] => {
+  run: (_, { input: { event, writing } }): readonly Work[] => {
     if (event.type === "message_start") {
       writing.count += 1;
       writing.calls = [];
@@ -79,7 +79,7 @@ const fromPiece = operation({
 const fromBlock = operation({
   label: "claude.fromBlock",
   input: z.object({ raw: z.unknown(), writing: z.custom<Writing>() }),
-  run: (_, { input: { raw, writing } }): readonly Body[] => {
+  run: (_, { input: { raw, writing } }): readonly Work[] => {
     const part = block.safeParse(raw).data;
     if (part?.type === "tool_result") {
       const end = part.is_error ? "failed" : "done";
@@ -99,7 +99,7 @@ export const record = operation({
   label: "claude.record",
   input: z.object({ line: z.custom<Line>(), writing: z.custom<Writing>() }),
   depends: { fromPiece, fromBlock },
-  run: ({ fromPiece, fromBlock }, { input: { line, writing } }): readonly Body[] => {
+  run: ({ fromPiece, fromBlock }, { input: { line, writing } }): readonly Work[] => {
     switch (line.type) {
       case "system":
         return line.subtype === "init" && line.session_id

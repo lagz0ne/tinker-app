@@ -16,10 +16,12 @@ import { harnessPage } from "@/harness/client";
 import { harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
+import { here } from "@/harness/lease.server";
 import { mcp } from "@/harness/mcp.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
 import { emptyView } from "@/harness/view";
+import { worker } from "@/harness/worker.server";
 
 // An outside harness as an agent: a program that prints Claude Code's lines and calls our question
 // tool over a real port. Each server can close and start again on its log.
@@ -53,7 +55,19 @@ async function boot(file: string) {
     tools: [model.readUsage, model.changePlan],
     cards: scriptCards,
   });
-  const main = harness({ agents: [claude.turn, own.turn], names: ["claude-code", "tinker"] });
+  const names = ["claude-code", "tinker"];
+  const main = harness({ names });
+  const inside = worker({
+    consumer: here,
+    agents: [claude.turn, own.turn],
+    names,
+    take: main.take,
+    beat: main.beat,
+    tell: main.tell,
+    hand: main.hand,
+    leave: main.leave,
+    follow: worker.stay,
+  });
   const table = routes({
     stop: stop.signal,
     table: { "POST /api/mcp/{token}": mcp.handle, "GET /api/mcp/{token}": mcp.handle },
@@ -61,6 +75,7 @@ async function boot(file: string) {
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
+      inside,
       main,
       serve({ port: 0, handlers: [table], stdout: { write: () => true } }),
       journal({ file }),

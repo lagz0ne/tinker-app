@@ -1,105 +1,25 @@
-import { capsule, channel, operation, resource, type RunResult } from "@tinkered/core";
+import { capsule, channel, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { agent, agentName, type Ended } from "./agent.server";
 import { harnessApi } from "./contract";
 import { journal } from "./journal.server";
+import {
+  beat,
+  consumersOnly,
+  forget,
+  hand,
+  known,
+  leaseMs,
+  leave,
+  take,
+  tell,
+  waitMs,
+  workToken,
+} from "./lease.server";
 import { actText, segments } from "./surface";
 import type { Asked, Step, View } from "./view";
 
-// The orchestration loop, and the page's calls.
-
-/** Aborts when the server begins to close. */
-const stopping = resource({ label: "harness.stopping", factory: (_, { closing }) => closing });
-
-/** The turn that a thread needs now: the one a crash left open, or one for a new submission. */
-const nextTurn = operation({
-  label: "harness.nextTurn",
-  input: z.object({ thread: z.string() }),
-  depends: { names: agentName.all, view: journal.view, append: journal.append },
-  run: ({ names, view, append }, { input: { thread }, random }) => {
-    const now = view.run({ input: { thread } });
-    const said = now.items.findLast((item) => item.kind === "user")?.seq ?? 0;
-    if (now.turn && !now.turn.end) {
-      return {
-        kind: "turn" as const,
-        turn: now.turn.id,
-        name: now.turn.agent,
-        said,
-        resumed: true,
-      };
-    }
-    if (said <= now.through) return { kind: "none" as const };
-
-    const turn = random.uuid();
-    const name = now.agent ?? names[0] ?? "";
-    append.run({ input: { thread, body: { kind: "turn.open", turn, agent: name } } });
-    return { kind: "turn" as const, turn, name, said, resumed: false };
-  },
-});
-
-/** How an agent's run ends the turn on the log. A stopped run ends nothing: the next start goes
- * on with the turn. */
-const endOf = operation({
-  label: "harness.endOf",
-  input: z.object({ ran: z.custom<RunResult<Ended> | undefined>(), said: z.number() }),
-  run: (_, { input: { ran, said } }) => {
-    if (!ran) return { end: "failed" as const, through: said, note: "There is no such agent." };
-    if (ran.status === "failed") {
-      return { end: "failed" as const, through: said, note: String(ran.error) };
-    }
-    if (ran.status === "cancelled" || ran.value.kind === "stopped") return undefined;
-
-    const { kind: end, ...rest } = ran.value;
-    return { end, ...rest };
-  },
-});
-
-/** Runs a thread's turns, one after the other, until no submission waits. */
-const drive = operation({
-  label: "harness.drive",
-  input: z.object({ thread: z.string() }),
-  depends: {
-    agents: agent.all,
-    names: agentName.all,
-    stopping,
-    nextTurn,
-    endOf,
-    append: journal.append,
-  },
-  run: async ({ agents, names, stopping, nextTurn, endOf, append }, { input: { thread } }) => {
-    while (!stopping.aborted) {
-      const next = nextTurn.run({ input: { thread } });
-      if (next.kind === "none") return;
-
-      const { turn, name, resumed, said } = next;
-      const chosen = agents[names.indexOf(name)];
-      const ran = await chosen?.settle({ input: { thread, turn, resumed, until: stopping } });
-      const end = endOf.run({ input: { ran, said } });
-      if (!end || (stopping.aborted && end.end === "failed")) return;
-      append.run({ input: { thread, body: { kind: "turn.close", turn, ...end } } });
-    }
-  },
-});
-
-/** Takes the queue: threads side by side, one turn at a time in each. */
-const pump = operation({
-  label: "harness.pump",
-  depends: { drive, take: journal.take, release: journal.release, stopping },
-  run: async ({ drive, take, release, stopping }) => {
-    const running = new Set<Promise<unknown>>();
-    while (!stopping.aborted) {
-      for (const thread of await take.run({ input: { until: stopping } })) {
-        const one = drive.settle({ input: { thread } }).then(() => {
-          running.delete(one);
-          release.run({ input: { thread } });
-        });
-        running.add(one);
-      }
-    }
-    await Promise.all(running);
-  },
-});
+// The page's calls. The work itself is in `worker.server.ts`.
 
 /** The way out: the log from `after`, then each new line. */
 const events = operation({
@@ -138,7 +58,7 @@ const send = operation({
     agent: z.optional(z.string()),
   }),
   depends: {
-    names: agentName.all,
+    names: known.all,
     view: journal.view,
     append: journal.append,
     submit: journal.submit,
@@ -205,17 +125,17 @@ const act = operation({
 });
 
 /**
- * The harness: the page's three calls, and the orchestration loop, which runs as long as the
- * server. The cmd implements `harnessApi` with its exports.
+ * The harness: the page's three calls, and a consumer's five. It runs no agent. The cmd implements
+ * `harnessApi` and `workApi` with its exports.
  */
 export const harness = capsule({
   label: "harness",
-  config: { agents: agent.all, names: agentName.all },
-  exports: { events, send, act },
+  config: { names: known.all, leaseMs, waitMs, workToken },
+  exports: { events, send, act, take, beat, tell, hand, leave, consumersOnly },
   hooks: {
     async start({ next, run }) {
+      await run(forget, {}, { role: "setup", explain: "Frees what the last process held" });
       await next();
-      void run(pump, {}, { role: "worker", explain: "Runs the threads that have work" });
     },
   },
 });
