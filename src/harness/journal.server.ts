@@ -32,6 +32,11 @@ const store = resource({
       through INTEGER NOT NULL DEFAULT 0, lease INTEGER NOT NULL DEFAULT 0, consumer TEXT,
       until INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0,
       seq INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
+    // An outside agent's own session, as the agent wrote it. No page reads it, so it is not on the
+    // log: another consumer needs it to go on.
+    db.exec(`CREATE TABLE IF NOT EXISTS sessions (
+      thread TEXT NOT NULL, session TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL,
+      text TEXT NOT NULL, PRIMARY KEY (thread, session, part, at)) WITHOUT ROWID`);
     // A thread has work when a turn is open, or when no turn took its last submission.
     const due = "(doing IS NOT NULL OR said > through)";
 
@@ -63,6 +68,12 @@ const store = resource({
       extend: db.query(`UPDATE threads SET until = $until
         WHERE thread = $thread AND lease = $lease RETURNING lease`),
       heard: db.query("UPDATE threads SET told = $told, seq = $seq WHERE thread = $thread"),
+      cut: db.query(`DELETE FROM sessions
+        WHERE thread = $thread AND session = $session AND part = $part AND at >= $at`),
+      save: db.query("INSERT INTO sessions VALUES ($thread, $session, $part, $at, $text)"),
+      pieces: db.query(`SELECT part, at, text FROM sessions
+        WHERE thread = $thread AND session = $session AND (part, at) > ($part, $at)
+        ORDER BY part, at`),
       leave: db.query(`UPDATE threads SET until = 0, lease = lease + 1
         WHERE thread = $thread AND lease = $lease RETURNING lease`),
       forget: db.query(

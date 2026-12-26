@@ -11,6 +11,8 @@ import {
   known,
   leaseMs,
   leave,
+  load,
+  save,
   take,
   tell,
   waitMs,
@@ -125,13 +127,13 @@ const act = operation({
 });
 
 /**
- * The harness: the page's three calls, and a consumer's five. It runs no agent. The cmd implements
+ * The harness: the page's three calls, and a consumer's seven. It runs no agent. The cmd implements
  * `harnessApi` and `workApi` with its exports.
  */
 export const harness = capsule({
   label: "harness",
   config: { names: known.all, leaseMs, waitMs, workToken },
-  exports: { events, send, act, take, beat, tell, hand, leave, consumersOnly },
+  exports: { events, send, act, take, beat, tell, hand, save, load, leave, consumersOnly },
   hooks: {
     async start({ next, run }) {
       await run(forget, {}, { role: "setup", explain: "Frees what the last process held" });

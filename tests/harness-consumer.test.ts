@@ -6,7 +6,6 @@ import {
   boot,
   bootClaude,
   call,
-  claude,
   count,
   type Live,
   over,
@@ -103,40 +102,63 @@ test("the server is killed under a consumer: the turn goes on, and no line is lo
   expect(await count(live, "step.intent")).toBe(1);
 }, 60_000);
 
-claude(
-  "Claude Code runs in a consumer, and its question comes back typed",
-  async () => {
-    const { live } = await bootClaude(outside);
-    await live.consumer("a");
-    await say(live, "Deploy it", "claude-code");
-    await until(() => call(live, "ui_ask") !== undefined);
-    const block = call(live, "ui_ask")?.id ?? "";
-    const act = { action: "approve" as const, params: { note: "Friday is fine" } };
-    const tap = { input: { thread: "t", block, act } };
-    expect(await live.tab.run(harnessApi["surface.act"], tap)).toEqual({ kind: "answered" });
-    await until(() => over(live));
+test("a consumer dies before Claude Code said a word: the next one gets the person's words", async () => {
+  const { api, live } = await bootClaude(short);
+  const first = await live.consumer("a");
+  await say(live, "Count to two hundred", "claude-code");
+  await until(() => live.view.turn !== undefined);
+  first.kill("SIGKILL");
+  await live.consumer("b");
+  await until(() => over(live));
 
-    expect(live.view.turn).toMatchObject({ agent: "claude-code", end: "done" });
-    expect(text(live)).toContain("Friday is fine");
-  },
-  60_000,
-);
+  expect(live.view.turn).toMatchObject({ end: "done" });
+  expect(text(live)).toMatch(/ 199$/);
+  expect(JSON.stringify(api.requests.at(-1)?.messages)).toContain("Count to two hundred");
+}, 60_000);
 
-claude(
-  "a consumer dies in a Claude Code turn: another on this machine resumes the session",
-  async () => {
-    const { live } = await bootClaude(short);
-    const first = await live.consumer("a");
-    await say(live, "Count to two hundred", "claude-code");
-    await until(() => wrote(live) > 30);
-    await live.consumer("b");
-    first.kill("SIGKILL");
-    await until(() => over(live));
+test("Claude Code runs in a consumer, and its question comes back typed", async () => {
+  const { live } = await bootClaude(outside);
+  await live.consumer("a");
+  await say(live, "Deploy it", "claude-code");
+  await until(() => call(live, "ui_ask") !== undefined);
+  const block = call(live, "ui_ask")?.id ?? "";
+  const act = { action: "approve" as const, params: { note: "Friday is fine" } };
+  const tap = { input: { thread: "t", block, act } };
+  expect(await live.tab.run(harnessApi["surface.act"], tap)).toEqual({ kind: "answered" });
+  await until(() => over(live));
 
-    expect(live.view.turn).toMatchObject({ end: "done" });
-    expect(live.view.holder).toBe("b");
-    expect(text(live)).toBe("I went on.");
-    expect(await count(live, "turn.open")).toBe(1);
-  },
-  60_000,
-);
+  expect(live.view.turn).toMatchObject({ agent: "claude-code", end: "done" });
+  expect(text(live)).toContain("Friday is fine");
+}, 60_000);
+
+test("a consumer dies in a Claude Code turn: another, with none of its files, goes on", async () => {
+  const { api, live } = await bootClaude(short);
+  const first = await live.consumer("a");
+  await say(live, "Count to two hundred", "claude-code");
+  await until(() => wrote(live) > 30);
+  await live.consumer("b");
+  first.kill("SIGKILL");
+  await until(() => over(live));
+
+  expect(live.view.turn).toMatchObject({ end: "done" });
+  expect(live.view.holder).toBe("b");
+  expect(text(live)).toBe("I went on.");
+  expect(await count(live, "turn.open")).toBe(1);
+  // The model saw the words of the first try, once.
+  const asked = JSON.stringify(api.requests.at(-1)?.messages);
+  expect(asked.split("Count to two hundred")).toHaveLength(2);
+}, 60_000);
+
+test("large results of a tool: the turn goes on, and the log says what it does not show", async () => {
+  const stub = `${process.cwd()}/tests/support/claude-stub.ts`;
+  const live = await boot({ ...outside, HARNESS_CLAUDE: stub });
+  await live.consumer("a");
+  await say(live, "Read large files", "claude-code");
+  await until(() => over(live));
+
+  expect(live.view.turn).toMatchObject({ end: "done" });
+  const results = live.view.items.flatMap((i) => (i.kind === "call" ? [String(i.result)] : []));
+  expect(results[0]).toBe("1500002 characters: too large to show.");
+  expect(results.slice(1).map((each) => each.length)).toEqual(Array(20).fill(90_000));
+  expect(await takers(live)).toEqual(["a 1"]);
+}, 60_000);

@@ -1,20 +1,28 @@
+import {
+  type Query,
+  query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { serve } from "@tinkered/bun";
 import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { type Ended, turnShape } from "./agent.server";
-import { readLine, record, type Writing } from "./claude-lines.server";
+import { record, type Writing } from "./claude-lines.server";
+import { messageId, openStore } from "./claude-session.server";
 import { askName } from "./contract";
 import { journal } from "./journal.server";
 import { openDoor, shutDoor } from "./mcp.server";
 import type { Asked, View } from "./view";
 import { worker } from "./worker.server";
 
-// Claude Code as an agent. It keeps its own loop, tools and session; we send it the person's
-// words, write what it does on our log, and give it one tool of ours: the question.
+// Claude Code as an agent, by its Agent SDK. It keeps its own loop, tools and session; we send it
+// the person's words, write what it does on our log, and give it one tool of ours: the question.
+// Our server has a copy of its session, so a consumer on another machine can go on with it.
 
-/** The program and its first arguments. */
-const command = tag<readonly string[]>({ label: "claude.command", default: ["claude"] });
+/** The path of the program. With none, it is the one that comes with the SDK. */
+const program = tag<string | undefined>({ label: "claude.program", default: undefined });
 /** The folder it works in. */
 const folder = tag<string>({ label: "claude.folder" });
 
@@ -45,54 +53,72 @@ const settleCut = operation({
 /** What one turn holds while the program runs. */
 type Running = {
   readonly thread: string;
-  readonly program: Bun.Subprocess<"pipe", "pipe", "pipe">;
+  readonly program: Query;
+  /** The way in: the program reads each message when it can. */
+  readonly words: WritableStreamDefaultWriter<SDKUserMessage>;
   readonly writing: Writing;
+  /** The submissions that its session had before this run. */
+  readonly had: ReadonlySet<number>;
   /** The last line of our log that `pass` read: each submission goes once. */
   seen: number;
   /** The last submission that went to the program. */
   through: number;
 };
 
-/** Starts the program. A turn that is not the first resumes the program's own session. */
+type Store = Awaited<ReturnType<typeof openStore.run>>;
+
+/** Starts the program. With `session`, it goes on with that one, from our server's copy. */
 const spawn = operation({
   label: "claude.spawn",
   input: z.object({
     token: z.string(),
     session: z.optional(z.string()),
+    store: z.custom<Store["store"]>(),
+    words: z.custom<ReadableStream<SDKUserMessage>>(),
     until: z.instanceof(AbortSignal),
   }),
-  depends: { command, env, folder, url: serve.url },
-  run: ({ command, env, folder, url }, { input: { token, session, until } }) => {
-    const tinker = { type: "http", url: new URL(`/api/mcp/${token}`, url.get() ?? "").href };
-    const args = [
-      "--print",
-      "--verbose",
-      "--include-partial-messages",
-      "--input-format=stream-json",
-      "--output-format=stream-json",
-      "--strict-mcp-config",
-      `--mcp-config=${JSON.stringify({ mcpServers: { tinker } })}`,
-      `--allowedTools=mcp__tinker__${askName}`,
-      ...(session ? [`--resume=${session}`] : []),
-    ];
-    return Bun.spawn([...command, ...args], {
-      cwd: folder,
-      env,
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      signal: until,
+  depends: { program, env, folder, url: serve.url },
+  run: ({ program, env, folder, url }, { input: { token, session, store, words, until } }) => {
+    const abortController = new AbortController();
+    until.addEventListener("abort", () => abortController.abort(), { once: true });
+    if (until.aborted) abortController.abort();
+
+    const tinker = {
+      type: "http" as const,
+      url: new URL(`/api/mcp/${token}`, url.get() ?? "").href,
+    };
+    return query({
+      prompt: words,
+      options: {
+        pathToClaudeCodeExecutable: program,
+        cwd: folder,
+        env,
+        abortController,
+        resume: session,
+        sessionStore: store,
+        // Each line leaves at once: what the server does not have is lost with this machine.
+        sessionStoreFlush: "eager",
+        systemPrompt: { type: "preset", preset: "claude_code" },
+        includePartialMessages: true,
+        strictMcpConfig: true,
+        mcpServers: { tinker },
+        allowedTools: [`mcp__tinker__${askName}`],
+      },
     });
   },
 });
 
 const tell = operation({
   label: "claude.tell",
-  input: z.object({ running: z.custom<Running>(), text: z.string() }),
-  run: async (_, { input: { running, text } }) => {
-    const message = { role: "user", content: [{ type: "text", text }] };
-    await running.program.stdin.write(`${JSON.stringify({ type: "user", message })}\n`);
-    await running.program.stdin.flush();
+  input: z.object({
+    running: z.custom<Running>(),
+    id: z.custom<SDKUserMessage["uuid"]>(),
+    text: z.string(),
+  }),
+  run: async (_, { input: { running, id, text } }) => {
+    const content = [{ type: "text" as const, text }];
+    const message = { role: "user" as const, content };
+    await running.words.write({ type: "user", uuid: id, parent_tool_use_id: null, message });
   },
 });
 
@@ -100,17 +126,22 @@ const tell = operation({
 const pass = operation({
   label: "claude.pass",
   input: z.object({ running: z.custom<Running>() }),
-  depends: { read: journal.read, tell },
-  run: async ({ read, tell }, { input: { running } }) => {
-    const lines = read.run({ input: { thread: running.thread, after: running.seen } });
+  depends: { read: journal.read, messageId, tell },
+  run: async ({ read, messageId, tell }, { input: { running } }) => {
+    const { thread } = running;
+    const lines = read.run({ input: { thread, after: running.seen } });
     running.seen = lines.at(-1)?.seq ?? running.seen;
     const said = lines.flatMap(({ seq, body }) =>
       body.kind === "user" ? [{ seq, text: body.text }] : [],
     );
     running.through = said.at(-1)?.seq ?? running.through;
 
-    for (const { text } of said) await tell.run({ input: { running, text } });
-    return said.length;
+    const fresh = said.filter(({ seq }) => !running.had.has(seq));
+    for (const { seq, text } of fresh) {
+      const id = messageId.run({ input: { thread, seq } });
+      await tell.run({ input: { running, id, text } });
+    }
+    return fresh.length;
   },
 });
 
@@ -128,23 +159,24 @@ const steer = operation({
   },
 });
 
-/** Writes one line of the program on our log. */
-const hearLine = operation({
-  label: "claude.hearLine",
-  input: z.object({ running: z.custom<Running>(), text: z.string() }),
-  depends: { readLine, record, write: worker.write, say: worker.say },
-  run: async ({ readLine, record, write, say }, { input: { running, text } }) => {
+/** Writes one message of the program on our log. */
+const hearOne = operation({
+  label: "claude.hearOne",
+  input: z.object({ running: z.custom<Running>(), message: z.custom<SDKMessage>() }),
+  depends: { record, write: worker.write, say: worker.say },
+  run: async ({ record, write, say }, { input: { running, message }, log }) => {
     const { thread, writing } = running;
-    const line = readLine.run({ input: { text } });
-    if (!line) return { kind: "more" as const };
-
-    for (const body of record.run({ input: { line, writing } })) {
+    if (message.type === "system" && message.subtype === "mirror_error") {
+      log.error("claude: lines of the session are lost", { thread, error: message.error });
+    }
+    for (const body of record.run({ input: { message, writing } })) {
       if (body.kind === "text") say.run({ input: { thread, line: body } });
       else await write.run({ input: { thread, line: body } });
     }
-    if (line.type !== "result") return { kind: "more" as const };
+    if (message.type !== "result") return { kind: "more" as const };
+    if (!message.is_error) return { kind: "answered" as const };
 
-    const failure = line.is_error ? (line.result ?? "It ended with an error.") : undefined;
+    const failure = message.subtype === "success" ? message.result : message.errors.join("; ");
     return { kind: "answered" as const, failure };
   },
 });
@@ -153,24 +185,18 @@ const hearLine = operation({
 const hear = operation({
   label: "claude.hear",
   input: z.object({ running: z.custom<Running>(), over: z.instanceof(AbortController) }),
-  depends: { hearLine, pass },
-  run: async ({ hearLine, pass }, { input: { running, over } }) => {
-    const { program } = running;
+  depends: { hearOne, pass },
+  run: async ({ hearOne, pass }, { input: { running, over } }) => {
     let failure: string | undefined;
-    let rest = "";
-    for await (const piece of program.stdout.pipeThrough(new TextDecoderStream())) {
-      const texts = (rest + piece).split("\n");
-      rest = texts.pop() ?? "";
-      for (const text of texts) {
-        const heard = await hearLine.run({ input: { running, text } });
-        if (heard.kind === "more") continue;
+    for await (const message of running.program) {
+      const heard = await hearOne.run({ input: { running, message } });
+      if (heard.kind === "more") continue;
 
-        failure = heard.failure;
-        // Its answer is whole. With no newer words for it, the turn is over.
-        if (await pass.run({ input: { running } })) continue;
-        over.abort();
-        await program.stdin.end();
-      }
+      failure = heard.failure;
+      // Its answer is whole. With no newer words for it, the turn is over.
+      if (over.signal.aborted || (await pass.run({ input: { running } }))) continue;
+      over.abort();
+      await running.words.close();
     }
     return failure;
   },
@@ -180,26 +206,47 @@ const hear = operation({
 const begin = operation({
   label: "claude.begin",
   input: z.object({ turn: turnShape, token: z.string() }),
-  depends: { view: journal.view, settleCut, spawn, tell },
-  run: async ({ view, settleCut, spawn, tell }, { input: { turn: asked, token } }) => {
+  depends: { view: journal.view, openStore, messageId, settleCut, spawn, tell },
+  run: async (deps, { input: { turn: asked, token } }) => {
     const { thread, turn, resumed, until } = asked;
-    const { items, sessions, seq, through } = view.run({ input: { thread } });
-    const session = sessions["claude-code"];
-    const program = spawn.run({ input: { token, session, until } });
+    const { items, sessions, through } = deps.view.run({ input: { thread } });
+    const known = sessions["claude-code"];
+    const { store, found, ids } = await deps.openStore.run({ input: { thread, session: known } });
+    const had = items.flatMap((i) =>
+      i.kind === "user" &&
+      i.seq > through &&
+      ids.has(deps.messageId.run({ input: { thread, seq: i.seq } }))
+        ? [i.seq]
+        : [],
+    );
+
+    // Our words wait here until the program reads them.
+    const words = new TransformStream<SDKUserMessage, SDKUserMessage>(undefined, undefined, {
+      highWaterMark: Infinity,
+    });
+    // A session that died before its first line got to the server starts again.
+    const session = found ? known : undefined;
+    const program = deps.spawn.run({
+      input: { token, session, store, words: words.readable, until },
+    });
     // A cut reply has no outcome: the next one takes its place.
     const whole = items.filter((i) => i.kind === "step" && i.turn === turn && i.calls);
-    const writing = { turn, count: whole.length, calls: [] };
-    const running: Running = { thread, program, writing, seen: through, through };
+    const running: Running = {
+      thread,
+      program,
+      words: words.writable.getWriter(),
+      writing: { turn, count: whole.length, calls: [] },
+      had: new Set(had),
+      seen: through,
+      through,
+    };
     if (!resumed) return running;
 
-    await settleCut.run({ input: { thread, items } });
-    if (!session) return running;
+    await deps.settleCut.run({ input: { thread, items } });
+    if (!had.length) return running;
 
-    // Its session has the words from before the crash.
-    running.seen = seq;
-    running.through = items.findLast((i) => i.kind === "user")?.seq ?? through;
     const text = "The server that runs you stopped in the middle of your turn. Go on.";
-    await tell.run({ input: { running, text } });
+    await deps.tell.run({ input: { running, id: undefined, text } });
     return running;
   },
 });
@@ -213,26 +260,23 @@ const turn = operation({
     const token = deps.openDoor.run({ input: { thread, turn } });
     defer(() => deps.shutDoor.run({ input: { token } }));
     const running = await deps.begin.run({ input: { turn: input, token } });
-    const errors = new Response(running.program.stderr).text();
 
     const over = new AbortController();
     const stop = AbortSignal.any([until, over.signal]);
     const steering = deps.steer.run({ input: { running, until: stop } });
-    const failure = await deps.hear.run({ input: { running, over } });
+    const heard = await deps.hear.settle({ input: { running, over } });
     over.abort();
     await steering;
-
-    const code = await running.program.exited;
-    if (until.aborted) return { kind: "stopped" };
+    if (until.aborted || heard.status === "cancelled") return { kind: "stopped" };
 
     const { through } = running;
-    if (failure === undefined && code === 0) return { kind: "done", through };
-    return { kind: "failed", through, note: failure ?? `It ended with ${code}: ${await errors}` };
+    const note = heard.status === "failed" ? String(heard.error) : heard.value;
+    return note === undefined ? { kind: "done", through } : { kind: "failed", through, note };
   },
 });
 
 export const claudeCode = capsule({
   label: "claude",
-  config: { command, env: env.required, folder: folder.required },
+  config: { program, env: env.required, folder: folder.required },
   exports: { turn },
 });

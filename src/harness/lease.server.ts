@@ -4,7 +4,7 @@ import { operation, resource, tag, transport } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { journal } from "./journal.server";
-import { takeShape, workApi } from "./work";
+import { type Piece, pieceShape, pieceSize, takeShape, workApi } from "./work";
 
 // The server's side of the work: who holds a thread, and until when. All of it is on disk, next to
 // the log, so a restart of the server takes no thread from a consumer that still works.
@@ -144,6 +144,46 @@ export const hand = operation({
       submit.run({ input: { thread, body: { kind: "user", text: task, agent } } });
     }
     return { kind: "handed" as const, thread };
+  },
+});
+
+/** Keeps a piece of an agent's session. The text is stored as JSON, so a cut character stays. */
+export const save = operation({
+  label: "harness.save",
+  input: workApi["work.save"].input,
+  depends: { store: journal.store },
+  run: async ({ store }, { input: { lease, session, part, at, text } }) => {
+    const { thread, number } = lease;
+    return store.atomic(() => {
+      if (!store.held.get({ $thread: thread, $lease: number })) return { kind: "gone" as const };
+
+      const place = { $thread: thread, $session: session, $part: part, $at: at };
+      store.cut.run(place);
+      store.save.run({ ...place, $text: JSON.stringify(text) });
+      return { kind: "saved" as const };
+    });
+  },
+});
+
+/** Gives the next pieces of an agent's session, up to one message of them. */
+export const load = operation({
+  label: "harness.load",
+  input: workApi["work.load"].input,
+  depends: { store: journal.store },
+  run: async ({ store }, { input: { lease, session, after } }) => {
+    const { thread, number } = lease;
+    if (!store.held.get({ $thread: thread, $lease: number })) return { kind: "gone" as const };
+
+    const pieces: Piece[] = [];
+    let size = 0;
+    const from = { $thread: thread, $session: session, $part: after.part, $at: after.at };
+    for (const row of store.pieces.iterate(from)) {
+      const { part, at, text } = pieceShape.parse(row);
+      pieces.push({ part, at, text: z.string().parse(JSON.parse(text)) });
+      size += text.length;
+      if (size >= pieceSize) break;
+    }
+    return { kind: "pieces" as const, pieces };
   },
 });
 

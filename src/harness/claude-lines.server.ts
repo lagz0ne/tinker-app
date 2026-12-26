@@ -1,12 +1,13 @@
+import type { SDKMessage, SDKPartialAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { type Work, askName, type Call } from "./contract";
+import { askName, type Call, type Work } from "./contract";
 
-// What Claude Code prints (`--output-format stream-json`), as lines of our log.
+// What Claude Code says, as lines of our log.
 
+/** The blocks that we read. The rest are left. */
 const block = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text") }),
   z.object({ type: z.literal("tool_use"), id: z.string(), name: z.string(), input: z.unknown() }),
   z.object({
     type: z.literal("tool_result"),
@@ -16,26 +17,8 @@ const block = z.discriminatedUnion("type", [
   }),
 ]);
 
-const pieceShape = z.object({
-  type: z.string(),
-  delta: z.optional(z.object({ text: z.optional(z.string()) })),
-});
-
-/** The lines of `--output-format stream-json` that we read. The rest are left. */
-const line = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("system"), subtype: z.string(), session_id: z.optional(z.string()) }),
-  z.object({
-    type: z.literal("stream_event"),
-    event: pieceShape,
-  }),
-  z.object({
-    type: z.enum(["assistant", "user"]),
-    message: z.object({ content: z.array(z.unknown()) }),
-  }),
-  z.object({ type: z.literal("result"), is_error: z.boolean(), result: z.optional(z.string()) }),
-]);
-
-export type Line = z.infer<typeof line>;
+/** The most of a call's input or result that the log shows, in characters of JSON. */
+const shownSize = 100_000;
 
 /** The reply that the program writes now. */
 export type Writing = {
@@ -45,33 +28,37 @@ export type Writing = {
   calls: Call[];
 };
 
-export const readLine = operation({
-  label: "claude.readLine",
-  input: z.object({ text: z.string() }),
-  run: (_, { input }): Line | undefined => {
-    try {
-      return line.safeParse(JSON.parse(input.text)).data;
-    } catch {
-      return undefined;
-    }
-  },
-});
-
 /** A piece of the reply. */
 const fromPiece = operation({
   label: "claude.fromPiece",
-  input: z.object({ event: pieceShape, writing: z.custom<Writing>() }),
+  input: z.object({
+    event: z.custom<SDKPartialAssistantMessage["event"]>(),
+    writing: z.custom<Writing>(),
+  }),
   run: (_, { input: { event, writing } }): readonly Work[] => {
     if (event.type === "message_start") {
       writing.count += 1;
       writing.calls = [];
     }
+
     const step = `${writing.turn}.${writing.count}`;
     if (event.type === "message_start") return [{ kind: "step.intent", turn: writing.turn, step }];
     if (event.type === "message_stop") {
       return [{ kind: "step.outcome", step, calls: writing.calls }];
     }
-    return event.delta?.text ? [{ kind: "text", step, text: event.delta.text }] : [];
+
+    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return [];
+    return [{ kind: "text", step, text: event.delta.text }];
+  },
+});
+
+/** What the log shows of a call. The program has the whole of it in its session. */
+const shown = operation({
+  label: "claude.shown",
+  input: z.object({ what: z.unknown() }),
+  run: (_, { input: { what = null } }): unknown => {
+    const size = JSON.stringify(what).length;
+    return size > shownSize ? `${size} characters: too large to show.` : what;
   },
 });
 
@@ -79,39 +66,42 @@ const fromPiece = operation({
 const fromBlock = operation({
   label: "claude.fromBlock",
   input: z.object({ raw: z.unknown(), writing: z.custom<Writing>() }),
-  run: (_, { input: { raw, writing } }): readonly Work[] => {
+  depends: { shown },
+  run: ({ shown }, { input: { raw, writing } }): readonly Work[] => {
     const part = block.safeParse(raw).data;
     if (part?.type === "tool_result") {
       const end = part.is_error ? "failed" : "done";
-      return [{ kind: "call.outcome", call: part.tool_use_id, end, result: part.content }];
+      const result = shown.run({ input: { what: part.content } });
+      return [{ kind: "call.outcome", call: part.tool_use_id, end, result }];
     }
+
     // Our own tool writes its call itself, with the person's answer.
     if (part?.type !== "tool_use" || part.name.endsWith(askName)) return [];
 
-    const call = { call: part.id, name: part.name, input: part.input };
-    writing.calls.push(call);
-    return [{ kind: "call.intent", turn: writing.turn, ...call }];
+    const { id: call, name } = part;
+    // The input is in the call's own line; the reply names the call.
+    writing.calls.push({ call, name, input: null });
+    const input = shown.run({ input: { what: part.input } });
+    return [{ kind: "call.intent", turn: writing.turn, call, name, input }];
   },
 });
 
-/** One line of the program, as lines of our log. */
+/** One message of the program, as lines of our log. */
 export const record = operation({
   label: "claude.record",
-  input: z.object({ line: z.custom<Line>(), writing: z.custom<Writing>() }),
+  input: z.object({ message: z.custom<SDKMessage>(), writing: z.custom<Writing>() }),
   depends: { fromPiece, fromBlock },
-  run: ({ fromPiece, fromBlock }, { input: { line, writing } }): readonly Work[] => {
-    switch (line.type) {
-      case "system":
-        return line.subtype === "init" && line.session_id
-          ? [{ kind: "session", agent: "claude-code", session: line.session_id }]
-          : [];
-      case "stream_event":
-        return fromPiece.run({ input: { event: line.event, writing } });
-      case "assistant":
-      case "user":
-        return line.message.content.flatMap((raw) => fromBlock.run({ input: { raw, writing } }));
-      case "result":
-        return [];
+  run: ({ fromPiece, fromBlock }, { input: { message, writing } }): readonly Work[] => {
+    if (message.type === "system" && message.subtype === "init") {
+      return [{ kind: "session", agent: "claude-code", session: message.session_id }];
     }
+    if (message.type === "stream_event") {
+      return fromPiece.run({ input: { event: message.event, writing } });
+    }
+    if (message.type !== "assistant" && message.type !== "user") return [];
+
+    const { content } = message.message;
+    if (typeof content === "string") return [];
+    return content.flatMap((raw) => fromBlock.run({ input: { raw, writing } }));
   },
 });

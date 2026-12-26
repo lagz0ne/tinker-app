@@ -15,11 +15,10 @@ import { script, scriptCards } from "@/harness/script.server";
 import { workApi } from "@/harness/work";
 import { worker } from "@/harness/worker.server";
 
-/** The env's defaults: the dev server, this consumer's name, and the Claude Code program. */
+/** The env's defaults: the dev server, and this consumer's name. */
 const defaults = {
   HARNESS_URL: "ws://localhost:4318/rpc",
   HARNESS_NAME: "outside",
-  HARNESS_CLAUDE: "claude",
 };
 
 /**
@@ -40,7 +39,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     tools: [model.readUsage, model.changePlan],
     cards: scriptCards,
   });
-  const claude = claudeCode({ command: [settings.HARNESS_CLAUDE], env, folder: cwd });
+  const claude = claudeCode({ program: env.HARNESS_CLAUDE, env, folder: cwd });
   const link = mirror({ token: env.HARNESS_TOKEN });
   // The question tool for an outside agent: this process gives it, on this machine only.
   const table = routes({
@@ -59,6 +58,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
         beat: workApi["work.beat"],
         tell: workApi["work.tell"],
         hand: workApi["work.hand"],
+        save: workApi["work.save"],
+        load: workApi["work.load"],
         leave: workApi["work.leave"],
         follow: link.follow,
       }),

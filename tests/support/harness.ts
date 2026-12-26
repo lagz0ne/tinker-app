@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ws } from "@tinkered/bun/client";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
-import { afterAll, afterEach, expect, test } from "vite-plus/test";
+import { afterAll, afterEach, expect } from "vite-plus/test";
 
 import { harnessPage } from "@/harness/client";
 import { type Event, harnessApi } from "@/harness/contract";
@@ -102,11 +102,15 @@ export async function boot(extra: Record<string, string> = {}) {
       server = await program("cmds/host.ts", env);
       await until(() => seen.get()?.lost === false);
     },
-    /** Starts a consumer outside the server. */
+    /** The port of the server, for a consumer that the test starts itself. */
+    port: PORT,
+    /** Starts a consumer outside the server. It has a home of its own: what it wrote there is not
+     * there for the next one. */
     consumer: async (name: string) => {
       const url = `ws://localhost:${PORT}/rpc`;
       const child = await program("cmds/consumer-host.ts", {
         ...env,
+        HOME: await mkdtemp(join(tmpdir(), "consumer-")),
         HARNESS_URL: url,
         HARNESS_NAME: name,
       });
@@ -153,10 +157,7 @@ export const wrote = (live: Live) => {
   return last?.kind === "step" ? last.text.length : 0;
 };
 
-/** A test with the real Claude Code program. */
-export const claude = test.skipIf(!Bun.which("claude"));
-
-/** The real Claude Code program on a scripted model. */
+/** The real Claude Code program, the one that comes with the SDK, on a scripted model. */
 export async function bootClaude(extra: Record<string, string> = {}) {
   const api = listenAnthropic();
   closers.push(api.stop);

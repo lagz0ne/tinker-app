@@ -74,6 +74,8 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     beat: main.beat,
     tell: main.tell,
     hand: main.hand,
+    save: main.save,
+    load: main.load,
     leave: main.leave,
     follow: worker.stay,
   });

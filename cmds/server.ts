@@ -27,12 +27,11 @@ import { todoOps } from "@/todo/ops.server";
 import { pageRows } from "./page.server";
 import { pages, paths } from "./pages";
 
-/** The env's defaults: the dev port, the harness's log, and the Claude Code program. With
- * `HARNESS_HERE=no` the server runs no agent itself: only consumers from outside do. */
+/** The env's defaults: the dev port, and the harness's log. With `HARNESS_HERE=no`
+ * the server runs no agent itself: only consumers from outside do. */
 const defaults = {
   PORT: "4318",
   HARNESS_FILE: "harness.db",
-  HARNESS_CLAUDE: "claude",
   HARNESS_HERE: "yes",
   HARNESS_LEASE_MS: "15000",
 };
@@ -79,7 +78,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     tools: [model.readUsage, model.changePlan],
     cards: scriptCards,
   });
-  const claude = claudeCode({ command: [settings.HARNESS_CLAUDE], env, folder: cwd });
+  const claude = claudeCode({ program: env.HARNESS_CLAUDE, env, folder: cwd });
   const names = ["tinker", "claude-code"];
   const main = harness({
     names,
@@ -94,6 +93,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     beat: main.beat,
     tell: main.tell,
     hand: main.hand,
+    save: main.save,
+    load: main.load,
     leave: main.leave,
     follow: worker.stay,
   });
@@ -150,6 +151,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
           "work.beat": main.beat,
           "work.tell": main.tell,
           "work.hand": main.hand,
+          "work.save": main.save,
+          "work.load": main.load,
           "work.leave": main.leave,
         },
         onStart: [main.consumersOnly],

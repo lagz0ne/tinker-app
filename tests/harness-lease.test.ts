@@ -31,6 +31,8 @@ async function boot(token = "right") {
           "work.beat": main.beat,
           "work.tell": main.tell,
           "work.hand": main.hand,
+          "work.save": main.save,
+          "work.load": main.load,
           "work.leave": main.leave,
         },
         onStart: [main.consumersOnly],

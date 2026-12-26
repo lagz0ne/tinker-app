@@ -14,6 +14,17 @@ export type Lease = z.infer<typeof leaseShape>;
 /** Who asks for work, and for which agents. */
 export const takeShape = z.object({ consumer: z.string(), agents: z.array(z.string()) });
 
+/** Text of one part of a session, and where in the part it starts. The main part has no name. */
+export const pieceShape = z.object({ part: z.string(), at: z.number(), text: z.string() });
+
+export type Piece = z.infer<typeof pieceShape>;
+
+/** The place that a reader of a session has come to. */
+export const afterShape = z.object({ part: z.string(), at: z.number() });
+
+/** The most text in one message of a session, in characters: far under the socket's limit. */
+export const pieceSize = 100_000;
+
 const gone = z.object({ kind: z.literal("gone") });
 
 const calls = {
@@ -59,6 +70,27 @@ const calls = {
     output: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("handed"), thread: z.string() }),
       z.object({ kind: z.literal("no-agent") }),
+      gone,
+    ]),
+  },
+  /**
+   * A piece of an outside agent's own session. Each part of a session is one file of lines; the
+   * piece goes to `at`, and what the file had from there on goes away. So the same piece twice is
+   * there once, and a line that a crash cut is written over.
+   */
+  "work.save": {
+    input: z.object({ lease: leaseShape, session: z.string(), ...pieceShape.shape }),
+    output: z.discriminatedUnion("kind", [z.object({ kind: z.literal("saved") }), gone]),
+  },
+  /** The session's pieces after `after`, in order. An empty answer is the end. */
+  "work.load": {
+    input: z.object({
+      lease: leaseShape,
+      session: z.string(),
+      after: afterShape,
+    }),
+    output: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("pieces"), pieces: z.array(pieceShape) }),
       gone,
     ]),
   },

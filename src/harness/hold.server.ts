@@ -28,7 +28,15 @@ export const followSlot = tag<Operation.Handle<Promise<void>, z.infer<typeof fol
   label: "worker.follow",
 });
 
-type Waiting = { readonly line: Work; readonly done?: PromiseWithResolvers<number> };
+/** The most text in one message, in characters of JSON: under the socket's limit (1 MiB). A line
+ * larger than that has no place on the log. */
+export const lineSize = 250_000;
+
+type Waiting = {
+  readonly line: Work;
+  readonly size: number;
+  readonly done?: PromiseWithResolvers<number>;
+};
 
 export type Hold = {
   readonly lease: Lease;
@@ -66,7 +74,7 @@ const isLink = operation({
 type Verdict = "ok" | "retry" | "lost";
 
 /** What an answer means for the hold. A lost link is worth another try, after a wait. */
-const judge = operation({
+export const judge = operation({
   label: "worker.judge",
   input: z.object({ hold: z.custom<Hold>(), got: z.custom<RunResult<{ kind: string }>>() }),
   depends: { isLink, lose },
@@ -106,14 +114,25 @@ const deliver = operation({
   },
 });
 
+/** The next lines for one message. */
+const nextGroup = operation({
+  label: "worker.nextGroup",
+  input: z.object({ out: z.custom<readonly Waiting[]>() }),
+  run: (_, { input: { out } }) => {
+    let room = lineSize;
+    const full = out.findIndex(({ size }, n) => (room -= size) < 0 && n > 0);
+    return out.slice(0, Math.min(64, full < 0 ? out.length : full));
+  },
+});
+
 /** Sends the lines of a hold, until its work is over and none is left. */
 export const post = operation({
   label: "worker.post",
   input: z.object({ hold: z.custom<Hold>() }),
-  depends: { deliver },
-  run: async ({ deliver }, { input: { hold } }) => {
+  depends: { nextGroup, deliver },
+  run: async ({ nextGroup, deliver }, { input: { hold } }) => {
     for (let count = 1; !hold.lost.signal.aborted;) {
-      const group = hold.out.slice(0, 64);
+      const group = nextGroup.run({ input: { out: hold.out } });
       if (group.length) {
         await deliver.run({ input: { hold, count, group } });
         count += 1;
@@ -176,9 +195,11 @@ export const write = operation({
     const hold = holds.get(thread);
     if (!hold) throw new Error(`This consumer does not hold ${thread}.`);
     hold.lost.signal.throwIfAborted();
+    const size = JSON.stringify(line).length;
+    if (size > lineSize) throw new Error(`A ${line.kind} of ${size} characters is too large.`);
 
     const done = Promise.withResolvers<number>();
-    hold.out.push({ line, done });
+    hold.out.push({ line, size, done });
     hold.wake();
     const seq = await done.promise;
     await grown.run({ input: { thread, after: seq - 1, until: hold.lost.signal } });
@@ -194,7 +215,7 @@ export const say = operation({
   run: ({ holds }, { input: { thread, line } }) => {
     const hold = holds.get(thread);
     if (!hold || hold.lost.signal.aborted) return;
-    hold.out.push({ line });
+    hold.out.push({ line, size: JSON.stringify(line).length });
     hold.wake();
   },
 });

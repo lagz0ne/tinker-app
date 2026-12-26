@@ -45,8 +45,9 @@ const newLog = async () => join(await mkdtemp(join(tmpdir(), "harness-")), "log.
 async function boot(file: string) {
   const stop = new AbortController();
   const claude = claudeCode({
-    command: [process.execPath, "tests/support/claude-stub.ts"],
-    env: { PATH: process.env.PATH },
+    program: "tests/support/claude-stub.ts",
+    // A disk of its own for each start, as on a new machine.
+    env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: await mkdtemp(join(tmpdir(), "claude-")) },
     folder: process.cwd(),
   });
   const model = script({ paceMs: 5 });
@@ -65,6 +66,8 @@ async function boot(file: string) {
     beat: main.beat,
     tell: main.tell,
     hand: main.hand,
+    save: main.save,
+    load: main.load,
     leave: main.leave,
     follow: worker.stay,
   });
@@ -158,6 +161,20 @@ test("its tools are calls on our log, and the next turn resumes its session", as
   expect(live.view.sessions["claude-code"]).toBe(session);
 });
 
+test("another machine's program has the whole session: the server gives it back", async () => {
+  const file = await newLog();
+  const first = await boot(file);
+  await say(first.tab, "Read two files");
+  await ended(first, 1);
+  await first.close();
+
+  // The new start has a new disk.
+  const second = await boot(file);
+  await say(second.tab, "What did I say?");
+  await ended(second, 2);
+  expect(second.last).toMatchObject({ text: '["Read two files"]' });
+});
+
 test("its question waits for the tap; a bad surface comes back to it as findings", async () => {
   const live = await boot(await newLog());
   await say(live.tab, "Ask");
@@ -183,7 +200,7 @@ test("its error and its early end both fail the turn, with the reason", async ()
 
   await say(live.tab, "Break");
   await ended(live, 2);
-  expect(live.view.turn?.note).toMatch(/^It ended with 3/);
+  expect(live.view.turn?.note).toMatch(/exited with code 3/);
 });
 
 test("a server that closes in its question goes on with the same session after a start", async () => {

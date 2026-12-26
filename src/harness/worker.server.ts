@@ -20,6 +20,7 @@ import {
   write,
 } from "./hold.server";
 import { journal } from "./journal.server";
+import { loadSession, loadSlot, saveSession, saveSlot } from "./session.server";
 import { leaseShape } from "./work";
 
 // The consumer: it takes threads and runs their turns with its agents. The same code runs inside
@@ -201,10 +202,12 @@ export const worker = capsule({
     beat: beatSlot.required,
     tell: tellSlot.required,
     hand: handSlot.required,
+    save: saveSlot.required,
+    load: loadSlot.required,
     leave: leaveSlot.required,
     follow: followSlot.required,
   },
-  exports: { write, say, handOver, followThread: follow, stay },
+  exports: { write, say, handOver, saveSession, loadSession, followThread: follow, stay },
   hooks: {
     async start({ next, run }) {
       await next();
