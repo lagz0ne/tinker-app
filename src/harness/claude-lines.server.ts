@@ -25,6 +25,8 @@ export type Writing = {
   readonly turn: string;
   /** The replies so far. The reply's id is the turn's with this number. */
   count: number;
+  /** A reply began and has no end yet. */
+  open: boolean;
   calls: Call[];
 };
 
@@ -37,13 +39,16 @@ const fromPiece = operation({
   }),
   run: (_, { input: { event, writing } }): readonly Work[] => {
     if (event.type === "message_start") {
-      writing.count += 1;
+      // The call to the model broke, and the program made it again: the same reply starts again.
+      if (!writing.open) writing.count += 1;
+      writing.open = true;
       writing.calls = [];
     }
 
     const step = `${writing.turn}.${writing.count}`;
     if (event.type === "message_start") return [{ kind: "step.intent", turn: writing.turn, step }];
     if (event.type === "message_stop") {
+      writing.open = false;
       return [{ kind: "step.outcome", step, calls: writing.calls }];
     }
 

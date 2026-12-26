@@ -40,6 +40,8 @@ type Waiting = {
 
 export type Hold = {
   readonly lease: Lease;
+  /** The lease's key for the server's model door. */
+  readonly key: string;
   readonly out: Waiting[];
   /** Aborts when the thread is not ours any more. */
   readonly lost: AbortController;
@@ -246,13 +248,26 @@ export const follow = operation({
   run: ({ follow }, { input }) => follow.run({ input }),
 });
 
+/** The key that the agent of this thread shows at the server's model door. */
+export const modelKey = operation({
+  label: "worker.modelKey",
+  input: z.object({ thread: z.string() }),
+  depends: { holds },
+  run: ({ holds }, { input: { thread } }) => {
+    const hold = holds.get(thread);
+    if (!hold) throw new Error(`This consumer does not hold ${thread}.`);
+    return hold.key;
+  },
+});
+
 export const holdOf = operation({
   label: "worker.holdOf",
-  input: z.object({ lease: leaseShape }),
+  input: z.object({ lease: leaseShape, key: z.string() }),
   depends: { holds },
-  run: ({ holds }, { input: { lease } }): Hold => {
+  run: ({ holds }, { input: { lease, key } }): Hold => {
     const hold: Hold = {
       lease,
+      key,
       out: [],
       lost: new AbortController(),
       over: new AbortController(),

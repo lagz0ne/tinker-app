@@ -107,6 +107,7 @@ async function boot() {
     hold,
     open: (thread: string, session?: string) =>
       consumer.run(openStore, { input: { thread, session } }),
+    keyOf: (thread: string) => consumer.run(worker.modelKey, { input: { thread } }),
     save: (thread: string, session: string, piece: Piece) =>
       consumer.run(worker.saveSession, { input: { thread, session, piece } }),
   };
@@ -198,4 +199,14 @@ test("an old lease can neither write nor read the session", async () => {
   const again = () => live.open("t", "s").catch(() => undefined);
   await expect.poll(again).toMatchObject({ found: true });
   await expect(live.save("nobody", "s", piece)).rejects.toThrow("does not hold nobody");
+});
+
+test("a consumer has a key for the model only for a thread that it holds", async () => {
+  const live = await boot();
+  await live.hold("t");
+  await live.hold("u");
+
+  expect(live.keyOf("t")).toMatch(/^[0-9a-f-]{36}$/);
+  expect(live.keyOf("t")).not.toBe(live.keyOf("u"));
+  expect(() => live.keyOf("nobody")).toThrow("does not hold nobody");
 });

@@ -147,6 +147,8 @@ test("a consumer dies in a Claude Code turn: another, with none of its files, go
   // The model saw the words of the first try, once.
   const asked = JSON.stringify(api.requests.at(-1)?.messages);
   expect(asked.split("Count to two hundred")).toHaveLength(2);
+  // The consumer has no key: the server put its own on each call.
+  expect([...api.keys]).toEqual(["local-script"]);
 }, 60_000);
 
 test("large results of a tool: the turn goes on, and the log says what it does not show", async () => {

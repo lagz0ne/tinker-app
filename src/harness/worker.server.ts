@@ -13,6 +13,7 @@ import {
   holdOf,
   holds,
   lose,
+  modelKey,
   post,
   pulse,
   say,
@@ -98,7 +99,13 @@ const drive = operation({
 /** Holds one thread: the copy of its log, its beats, its lines and its turns, side by side. */
 const keep = operation({
   label: "worker.keep",
-  input: z.object({ lease: leaseShape, ms: z.number(), agent: z.string(), from: z.number() }),
+  input: z.object({
+    lease: leaseShape,
+    key: z.string(),
+    ms: z.number(),
+    agent: z.string(),
+    from: z.number(),
+  }),
   depends: {
     holdOf,
     holds,
@@ -109,9 +116,9 @@ const keep = operation({
     leave: leaveSlot.required,
     stopping,
   },
-  run: async (deps, { input: { lease, ms, agent, from }, log }) => {
+  run: async (deps, { input: { lease, key, ms, agent, from }, log }) => {
     const { thread } = lease;
-    const hold = deps.holdOf.run({ input: { lease } });
+    const hold = deps.holdOf.run({ input: { lease, key } });
     const { lost, over } = hold;
     const until = AbortSignal.any([deps.stopping, lost.signal]);
 
@@ -164,11 +171,11 @@ const pump = operation({
         wait = 250;
         if (got.value.kind === "none") continue;
 
-        const { lease, ms, agent } = got.value;
+        const { lease, key, ms, agent } = got.value;
         const { thread } = lease;
         const one = settleOld
           .run({ input: { thread, old: running.get(thread) } })
-          .then(() => keep.settle({ input: { lease, ms, agent, from } }))
+          .then(() => keep.settle({ input: { lease, key, ms, agent, from } }))
           .then(() => {
             if (running.get(thread) === one) running.delete(thread);
           });
@@ -207,7 +214,7 @@ export const worker = capsule({
     leave: leaveSlot.required,
     follow: followSlot.required,
   },
-  exports: { write, say, handOver, saveSession, loadSession, followThread: follow, stay },
+  exports: { write, say, handOver, modelKey, saveSession, loadSession, followThread: follow, stay },
   hooks: {
     async start({ next, run }) {
       await next();

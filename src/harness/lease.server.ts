@@ -21,7 +21,7 @@ export const workToken = tag<string>({ label: "harness.workToken", default: "", 
 /** Aborts when the server begins to close. */
 const stopping = resource({ label: "harness.stopping", factory: (_, { closing }) => closing });
 
-const digest = operation({
+export const digest = operation({
   label: "harness.digest",
   input: z.string(),
   run: (_, { input }) => createHash("sha256").update(input).digest(),
@@ -45,8 +45,9 @@ const freeRow = z.nullable(z.object({ thread: z.string(), lease: z.number(), age
 const grant = operation({
   label: "harness.grant",
   input: z.extend(takeShape, { asked: z.number() }),
-  depends: { names: known.all, leaseMs, store: journal.store, append: journal.append },
-  run: ({ names, leaseMs, store, append }, { input: { consumer, agents, asked }, clock }) => {
+  depends: { names: known.all, leaseMs, store: journal.store, append: journal.append, digest },
+  run: (deps, { input: { consumer, agents, asked }, clock, random }) => {
+    const { names, leaseMs, store, append, digest } = deps;
     const now = clock.currentTimeMillis();
     return store.atomic(() => {
       const free = freeRow.parse(
@@ -64,8 +65,11 @@ const grant = operation({
       const number = free.lease + 1;
       const hold = { $lease: number, $consumer: consumer, $until: now + leaseMs };
       store.grant.run({ $thread: thread, ...hold });
+      const key = random.uuid();
+      const hash = digest.run({ input: key }).toString("hex");
+      store.key.run({ $thread: thread, $lease: number, $hash: hash });
       append.run({ input: { thread, body: { kind: "taken", consumer, lease: number } } });
-      return { kind: "lease" as const, lease: { thread, number }, ms: leaseMs, agent };
+      return { kind: "lease" as const, lease: { thread, number }, ms: leaseMs, agent, key };
     });
   },
 });

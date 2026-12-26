@@ -32,6 +32,26 @@ const env = tag<Readonly<Record<string, string | undefined>>>({
   secret: true,
 });
 
+/** The server's model door. With one, the program gets the key of its lease, and no other. */
+const gate = tag<string | undefined>({ label: "claude.gate", default: undefined });
+
+/** The environment of the program for one thread. */
+const envOf = operation({
+  label: "claude.envOf",
+  input: z.object({ thread: z.string() }),
+  depends: { env, gate, modelKey: worker.modelKey },
+  run: ({ env, gate, modelKey }, { input: { thread } }) => {
+    if (gate === undefined) return { ...env };
+    return {
+      ...env,
+      ANTHROPIC_BASE_URL: gate,
+      ANTHROPIC_API_KEY: modelKey.run({ input: { thread } }),
+      ANTHROPIC_AUTH_TOKEN: undefined,
+      CLAUDE_CODE_OAUTH_TOKEN: undefined,
+    };
+  },
+});
+
 /** After a crash: the open calls ended with the program that made them. */
 const settleCut = operation({
   label: "claude.settleCut",
@@ -71,14 +91,18 @@ type Store = Awaited<ReturnType<typeof openStore.run>>;
 const spawn = operation({
   label: "claude.spawn",
   input: z.object({
+    thread: z.string(),
     token: z.string(),
     session: z.optional(z.string()),
     store: z.custom<Store["store"]>(),
     words: z.custom<ReadableStream<SDKUserMessage>>(),
     until: z.instanceof(AbortSignal),
   }),
-  depends: { program, env, folder, url: serve.url },
-  run: ({ program, env, folder, url }, { input: { token, session, store, words, until } }) => {
+  depends: { program, envOf, folder, url: serve.url },
+  run: (
+    { program, envOf, folder, url },
+    { input: { thread, token, session, store, words, until } },
+  ) => {
     const abortController = new AbortController();
     until.addEventListener("abort", () => abortController.abort(), { once: true });
     if (until.aborted) abortController.abort();
@@ -92,7 +116,7 @@ const spawn = operation({
       options: {
         pathToClaudeCodeExecutable: program,
         cwd: folder,
-        env,
+        env: envOf.run({ input: { thread } }),
         abortController,
         resume: session,
         sessionStore: store,
@@ -227,7 +251,7 @@ const begin = operation({
     // A session that died before its first line got to the server starts again.
     const session = found ? known : undefined;
     const program = deps.spawn.run({
-      input: { token, session, store, words: words.readable, until },
+      input: { thread, token, session, store, words: words.readable, until },
     });
     // A cut reply has no outcome: the next one takes its place.
     const whole = items.filter((i) => i.kind === "step" && i.turn === turn && i.calls);
@@ -235,7 +259,7 @@ const begin = operation({
       thread,
       program,
       words: words.writable.getWriter(),
-      writing: { turn, count: whole.length, calls: [] },
+      writing: { turn, count: whole.length, open: false, calls: [] },
       had: new Set(had),
       seen: through,
       through,
@@ -277,6 +301,6 @@ const turn = operation({
 
 export const claudeCode = capsule({
   label: "claude",
-  config: { program, env: env.required, folder: folder.required },
+  config: { program, env: env.required, folder: folder.required, gate },
   exports: { turn },
 });

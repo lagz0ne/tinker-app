@@ -1,10 +1,10 @@
 # A consumer of the harness: it takes threads from the server and runs their agents here.
 #
 #   docker build -f consumer.Dockerfile -t harness-consumer .
-#   docker run -e HARNESS_URL=wss://<server>/rpc -e HARNESS_TOKEN=<token> \
-#     -e ANTHROPIC_API_KEY=<key> harness-consumer
+#   docker run -e HARNESS_URL=wss://<server>/rpc -e HARNESS_TOKEN=<token> harness-consumer
 #
-# It needs no volume and no port: the server has the log and the agent's session.
+# It needs no volume, no port and no model key: the server has the log, the agent's session and the
+# key. Any other variable that you give it goes to the agent.
 FROM oven/bun:1.5.0-slim
 
 # Claude Code reads a project's history with git, and calls the model over TLS.

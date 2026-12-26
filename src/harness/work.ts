@@ -39,6 +39,8 @@ const calls = {
         ms: z.number(),
         /** The agent the thread waits for. */
         agent: z.string(),
+        /** What the agent shows at the server's model door. It ends with the lease. */
+        key: z.string(),
       }),
       z.object({ kind: z.literal("none") }),
     ]),

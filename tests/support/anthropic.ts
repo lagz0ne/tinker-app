@@ -64,6 +64,8 @@ const callEvents = (name: string, input: unknown) => [
 
 export function listenAnthropic() {
   const requests: Asked[] = [];
+  /** The keys that came, each once. */
+  const keys = new Set<string | null>();
   const server = Bun.serve({
     port: 0,
     idleTimeout: 0,
@@ -71,6 +73,7 @@ export function listenAnthropic() {
       if (new URL(request.url).pathname !== "/v1/messages") {
         return Response.json({ input_tokens: 1 });
       }
+      keys.add(request.headers.get("x-api-key"));
       const asked = (await request.json()) as Asked;
       const tool = asked.tools?.find((each) => each.name.endsWith("ui_ask"));
       // A call with no tools is Claude Code's own side work, such as a title.
@@ -125,5 +128,5 @@ export function listenAnthropic() {
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     },
   });
-  return { url: `http://localhost:${server.port}`, requests, stop: () => server.stop(true) };
+  return { url: `http://localhost:${server.port}`, requests, keys, stop: () => server.stop(true) };
 }

@@ -1,6 +1,7 @@
 # tinker.effects 1
 claude.begin value writes{}
 claude.cut value writes{}
+claude.envOf value writes{}
 claude.fromBlock value writes{}
 claude.fromPiece value writes{}
 claude.hear value writes{}
@@ -21,6 +22,11 @@ claude.turn failed writes{mcp.doors}
 claude.turn stopped writes{mcp.doors}
 comment.add.do added writes{issues.comments}
 comment.add.do gone writes{}
+gate.admit gone writes{}
+gate.admit late writes{}
+gate.admit open writes{}
+gate.messages value writes{}
+gate.refusal value writes{}
 greet.here value writes{}
 harness.act answered writes{journal.heads}
 harness.act gone writes{}
@@ -69,6 +75,8 @@ harness.tell told writes{journal.heads}
 harness.tell told writes{}
 harness.waiting value writes{}
 harness.watch value writes{}
+hide.self elsewhere writes{}
+hide.self hidden writes{}
 issue.create.do created writes{issues.list}
 issue.create.do gone writes{}
 issue.move.do gone writes{}
@@ -176,6 +184,7 @@ worker.keep value writes{journal.heads}
 worker.keep value writes{}
 worker.loadSession value writes{}
 worker.lose value writes{}
+worker.modelKey value writes{}
 worker.nextGroup value writes{}
 worker.nextPieces value writes{}
 worker.nextTurn none writes{}

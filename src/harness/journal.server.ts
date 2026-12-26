@@ -37,6 +37,9 @@ const store = resource({
     db.exec(`CREATE TABLE IF NOT EXISTS sessions (
       thread TEXT NOT NULL, session TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL,
       text TEXT NOT NULL, PRIMARY KEY (thread, session, part, at)) WITHOUT ROWID`);
+    // The key that each lease has for the model's door, hashed. The next grant takes its place.
+    db.exec(`CREATE TABLE IF NOT EXISTS keys (
+      thread TEXT PRIMARY KEY, lease INTEGER NOT NULL, hash TEXT NOT NULL UNIQUE) WITHOUT ROWID`);
     // A thread has work when a turn is open, or when no turn took its last submission.
     const due = "(doing IS NOT NULL OR said > through)";
 
@@ -64,6 +67,10 @@ const store = resource({
       ends: db.query(`SELECT min(until) AS at FROM threads WHERE ${due} AND until > $now`),
       grant: db.query(`UPDATE threads SET lease = $lease, consumer = $consumer, until = $until,
         told = 0, seq = 0 WHERE thread = $thread`),
+      key: db.query(`INSERT INTO keys VALUES ($thread, $lease, $hash)
+        ON CONFLICT (thread) DO UPDATE SET lease = $lease, hash = $hash`),
+      keyed: db.query(`SELECT until FROM keys JOIN threads USING (thread, lease)
+        WHERE hash = $hash`),
       held: db.query("SELECT told, seq FROM threads WHERE thread = $thread AND lease = $lease"),
       extend: db.query(`UPDATE threads SET until = $until
         WHERE thread = $thread AND lease = $lease RETURNING lease`),

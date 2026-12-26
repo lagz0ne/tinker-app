@@ -7,6 +7,8 @@ import { routes } from "~/components/requests/index.server";
 
 import { claudeCode } from "@/harness/claude.server";
 import { harnessApi } from "@/harness/contract";
+import { gatePath } from "@/harness/gate.server";
+import { hide } from "@/harness/hide.server";
 import { journal } from "@/harness/journal.server";
 import { mcp } from "@/harness/mcp.server";
 import { mirror } from "@/harness/mirror.server";
@@ -23,7 +25,8 @@ const defaults = {
 
 /**
  * A consumer: it takes threads from the harness server and runs their turns. It has no database.
- * It needs the server's address and the token: `HARNESS_TOKEN=… bun cmds/consumer-host.ts`.
+ * It needs the server's address and the token: `HARNESS_TOKEN=… bun cmds/consumer-host.ts`. The
+ * model's key stays on the server.
  */
 export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit }) => {
   if (args.length || !env.HARNESS_TOKEN) {
@@ -39,7 +42,17 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     tools: [model.readUsage, model.changePlan],
     cards: scriptCards,
   });
-  const claude = claudeCode({ program: env.HARNESS_CLAUDE, env, folder: cwd });
+  // The model's door is next to the server's rpc path, on http.
+  const server = new URL(settings.HARNESS_URL.replace(/^ws/, "http"));
+  // The agent sees the environment without this consumer's own part. The person who starts the
+  // consumer chooses the rest.
+  const rest = Object.entries(env).filter(([name]) => !name.startsWith("HARNESS_"));
+  const claude = claudeCode({
+    program: env.HARNESS_CLAUDE,
+    env: Object.fromEntries(rest),
+    folder: cwd,
+    gate: new URL(`.${gatePath}`, server).href,
+  });
   const link = mirror({ token: env.HARNESS_TOKEN });
   // The question tool for an outside agent: this process gives it, on this machine only.
   const table = routes({
@@ -68,6 +81,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
       harnessApi({ remote: ws.client }),
       workApi({ remote: ws.client }),
       link,
+      hide({ platform: process.platform }),
       // The copy of the threads it works on. It ends with the process.
       journal({ file: ":memory:" }),
       model,

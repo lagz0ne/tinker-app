@@ -11,6 +11,7 @@ import { greet } from "@/greet";
 import { greetOps } from "@/greet/greet.server";
 import { claudeCode } from "@/harness/claude.server";
 import { harnessApi } from "@/harness/contract";
+import { gate, gatePath } from "@/harness/gate.server";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
 import { here } from "@/harness/lease.server";
@@ -79,6 +80,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     cards: scriptCards,
   });
   const claude = claudeCode({ program: env.HARNESS_CLAUDE, env, folder: cwd });
+  // The model's door for consumers from outside: the real key stays here.
+  const door = gate({ key: env.ANTHROPIC_API_KEY, url: env.ANTHROPIC_BASE_URL });
   const names = ["tinker", "claude-code"];
   const main = harness({
     names,
@@ -106,6 +109,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
       // The question tool for an outside agent, one address a turn.
       "POST /api/mcp/{token}": mcp.handle,
       "GET /api/mcp/{token}": mcp.handle,
+      [`POST ${gatePath}/v1/messages`]: door.messages,
+      [`POST ${gatePath}/v1/messages/count_tokens`]: door.messages,
       ...pageRows,
     },
   });
@@ -138,6 +143,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
       own,
       claude,
       mcp,
+      door,
       harnessApi({
         implement: {
           "thread.events": main.events,

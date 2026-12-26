@@ -86,6 +86,7 @@ test("a take gives a thread with a number; the same tell twice is on the log onc
     lease: { thread: "t", number: 1 },
     ms: 1000,
     agent: "tinker",
+    key: expect.any(String),
   });
 
   const tell = { input: { lease: got.lease, count: 1, lines: [open] } };

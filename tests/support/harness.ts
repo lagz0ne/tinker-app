@@ -110,6 +110,9 @@ export async function boot(extra: Record<string, string> = {}) {
       const url = `ws://localhost:${PORT}/rpc`;
       const child = await program("cmds/consumer-host.ts", {
         ...env,
+        // The model's key and address are the server's.
+        ANTHROPIC_API_KEY: "",
+        ANTHROPIC_BASE_URL: "",
         HOME: await mkdtemp(join(tmpdir(), "consumer-")),
         HARNESS_URL: url,
         HARNESS_NAME: name,
