@@ -83,7 +83,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
       link,
       hide({ platform: process.platform }),
       // The copy of the threads it works on. It ends with the process.
-      journal({ file: ":memory:" }),
+      journal,
       model,
       own,
       claude,

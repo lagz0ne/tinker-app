@@ -11,6 +11,7 @@ import { harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
 import { mirror } from "@/harness/mirror.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { type Piece, pieceSize, workApi } from "@/harness/work";
 import { worker } from "@/harness/worker.server";
 
@@ -34,11 +35,19 @@ const holder: Agent = operation({
 
 /** The server, and a consumer in a scope of its own that holds the threads of `hold`. */
 async function boot() {
-  const main = harness({ names: ["holder"], waitMs: 100, workToken: "right" });
+  const store = sqlite({});
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names: ["holder"],
+    waitMs: 100,
+    workToken: "right",
+  });
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      journal({ file: ":memory:" }),
+      store,
       main,
       harnessApi({
         implement: {
@@ -86,18 +95,20 @@ async function boot() {
       harnessApi({ remote: memory.client }),
       workApi({ remote: memory.client }),
       link,
-      journal({ file: ":memory:" }),
+      journal,
     ],
   }).ready;
   closers.push(() => consumer.close());
 
-  const kinds = (thread: string) =>
-    server.run(journal.read, { input: { thread, after: 0 } }).map((line) => line.body.kind);
+  const kinds = async (thread: string) => {
+    const lines = await server.run(main.read, { input: { thread, after: 0 } });
+    return lines.map((line) => line.body.kind);
+  };
   const hold = async (thread: string) => {
-    if (kinds(thread).length) return;
-    server.run(main.send, { input: { thread, text: "Hi" } });
+    if ((await kinds(thread)).length) return;
+    await server.run(main.send, { input: { thread, text: "Hi" } });
     const end = Date.now() + 5000;
-    while (!kinds(thread).includes("turn.open")) {
+    while (!(await kinds(thread)).includes("turn.open")) {
       if (Date.now() > end) throw new Error("timed out");
       await new Promise((r) => setTimeout(r, 5));
     }
@@ -207,7 +218,7 @@ test("a consumer has a key for the model only for a thread that it holds", async
   await live.hold("t");
   await live.hold("u");
 
-  expect(live.keyOf("t")).toMatch(/^[0-9a-f-]{36}$/);
+  expect(live.keyOf("t")).toMatch(/^[\w-]+\.[0-9a-f-]{36}$/);
   expect(live.keyOf("t")).not.toBe(live.keyOf("u"));
   expect(() => live.keyOf("nobody")).toThrow("does not hold nobody");
 });

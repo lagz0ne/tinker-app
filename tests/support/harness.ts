@@ -70,6 +70,10 @@ export async function boot(extra: Record<string, string> = {}) {
     HOME: home,
     PORT,
     HARNESS_FILE: join(home, "log.db"),
+    // On Postgres and Redis, when the run has their addresses.
+    HARNESS_POSTGRES: process.env.HARNESS_POSTGRES ?? "",
+    HARNESS_REDIS: process.env.HARNESS_REDIS ?? "",
+    HARNESS_SPACE: `test_${crypto.randomUUID()}`,
     OTEL_SERVICE_NAME: "harness-test",
     VICTORIA_TRACES_URL: `${collector.url}traces`,
     VICTORIA_LOGS_URL: `${collector.url}logs`,
@@ -96,6 +100,8 @@ export async function boot(extra: Record<string, string> = {}) {
     get view() {
       return seen.get()?.view ?? emptyView;
     },
+    /** Ends the server, and it does not come back. */
+    kill: () => stop(server),
     crash: async () => {
       await stop(server);
       await until(() => seen.get()?.lost === true);

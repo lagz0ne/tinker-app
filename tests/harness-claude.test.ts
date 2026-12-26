@@ -16,10 +16,10 @@ import { harnessPage } from "@/harness/client";
 import { harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
-import { here } from "@/harness/lease.server";
 import { mcp } from "@/harness/mcp.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { emptyView } from "@/harness/view";
 import { worker } from "@/harness/worker.server";
 
@@ -32,9 +32,9 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-const until = async (ok: () => boolean) => {
+const until = async (ok: () => boolean | Promise<boolean>) => {
   const end = Date.now() + 8000;
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -57,9 +57,17 @@ async function boot(file: string) {
     cards: scriptCards,
   });
   const names = ["claude-code", "tinker"];
-  const main = harness({ names, tries: 3, firstMs: 20 });
+  const store = sqlite({ file });
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names,
+    tries: 3,
+    firstMs: 20,
+  });
   const inside = worker({
-    consumer: here,
+    consumer: "server",
     agents: [claude.turn, own.turn],
     names,
     take: main.take,
@@ -69,7 +77,7 @@ async function boot(file: string) {
     save: main.save,
     load: main.load,
     leave: main.leave,
-    follow: worker.stay,
+    follow: main.follow,
   });
   const table = routes({
     stop: stop.signal,
@@ -81,7 +89,8 @@ async function boot(file: string) {
       inside,
       main,
       serve({ port: 0, handlers: [table], stdout: { write: () => true } }),
-      journal({ file }),
+      store,
+      journal,
       model,
       own,
       claude,
@@ -117,6 +126,7 @@ async function boot(file: string) {
   const seen = tab.resolve(harnessPage.threads.of({ id: "t" }));
   seen.watch(() => undefined);
   return {
+    lines: () => server.run(main.read, { input: { thread: "t", after: 0 } }),
     server,
     tab,
     close,
@@ -137,8 +147,8 @@ const say = (tab: Scope.Handle, text: string, agent?: string) =>
   tab.run(harnessApi["thread.send"], { input: { thread: "t", text, agent } });
 
 const ended = (live: Live, turns: number) =>
-  until(() => {
-    const lines = live.server.run(journal.read, { input: { thread: "t", after: 0 } });
+  until(async () => {
+    const lines = await live.lines();
     const last = lines.at(-1)?.seq;
     const closed = lines.filter((line) => line.body.kind === "turn.close").length;
     return closed === turns && live.view.seq === last;
@@ -216,7 +226,7 @@ test("a full API: the turn waits until the account's limit ends, then goes on", 
   expect(live.view.turn).toMatchObject({ end: "done", note: undefined });
   expect(live.last).toMatchObject({ text: "Your turn stopped before its end. Go on." });
 
-  const lines = live.server.run(journal.read, { input: { thread: "t", after: 0 } });
+  const lines = await live.lines();
   const fault = lines.find(({ body }) => body.kind === "turn.fault");
   expect(fault?.body).toMatchObject({ note: "You reached your limit" });
   const again = lines.findLast(({ body }) => body.kind === "taken");

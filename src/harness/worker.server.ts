@@ -6,7 +6,6 @@ import {
   beatSlot,
   type Call,
   follow,
-  followShape,
   followSlot,
   handOver,
   handSlot,
@@ -129,7 +128,7 @@ const keep = operation({
     post,
     pulse,
     drive,
-    follow: followSlot.required,
+    follow,
     leave: leaveSlot.required,
     stopping,
   },
@@ -209,13 +208,6 @@ const pump = operation({
   },
 });
 
-/** The `follow` of the consumer inside the server: its copy is the log itself. */
-const stay = operation({
-  label: "worker.stay",
-  input: followShape,
-  run: async (_, { input }) => input.current?.(),
-});
-
 export const worker = capsule({
   label: "worker",
   config: {
@@ -231,7 +223,7 @@ export const worker = capsule({
     leave: leaveSlot.required,
     follow: followSlot.required,
   },
-  exports: { write, say, handOver, modelKey, saveSession, loadSession, followThread: follow, stay },
+  exports: { write, say, handOver, modelKey, saveSession, loadSession, followThread: follow },
   hooks: {
     async start({ next, run }) {
       await next();

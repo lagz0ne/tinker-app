@@ -240,12 +240,21 @@ export const handOver = operation({
   },
 });
 
-/** Follows another thread, such as a child's, in this process's copy. */
+/** Follows a thread in this process's copy, until `until`. The copy goes away with its last
+ * follower. */
 export const follow = operation({
   label: "worker.followThread",
-  input: z.object({ thread: z.string(), until: z.instanceof(AbortSignal) }),
-  depends: { follow: followSlot.required },
-  run: ({ follow }, { input }) => follow.run({ input }),
+  input: followShape,
+  depends: { follow: followSlot.required, open: journal.open, shut: journal.shut },
+  run: async ({ follow, open, shut }, { input }) => {
+    const { thread } = input;
+    open.run({ input: { thread } });
+    try {
+      await follow.run({ input });
+    } finally {
+      shut.run({ input: { thread } });
+    }
+  },
 });
 
 /** The key that the agent of this thread shows at the server's model door. */

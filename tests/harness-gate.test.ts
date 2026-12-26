@@ -9,7 +9,7 @@ import { routes } from "~/components/requests/index.server";
 import { gate, gatePath } from "@/harness/gate.server";
 import { harness } from "@/harness/harness.server";
 import { hide } from "@/harness/hide.server";
-import { journal } from "@/harness/journal.server";
+import { sqlite } from "@/harness/sqlite.server";
 
 // The model's door: who may call, and what goes on to the API.
 
@@ -42,7 +42,14 @@ const listenApi = () => {
 async function boot(key?: string) {
   const clock = makeTestClock({ now: 1000 });
   const stop = new AbortController();
-  const main = harness({ names: ["tinker"], leaseMs: 1000 });
+  const store = sqlite({});
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names: ["tinker"],
+    leaseMs: 1000,
+  });
   const door = gate({ key, url: listenApi() });
   const table = routes({
     stop: stop.signal,
@@ -53,7 +60,7 @@ async function boot(key?: string) {
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       serve({ port: 0, handlers: [table], stdout: { write: () => true } }),
-      journal({ file: ":memory:" }),
+      store,
       main,
       door,
       table,
@@ -67,7 +74,7 @@ async function boot(key?: string) {
     if (got.kind !== "lease") throw new Error("no thread was free");
     return got;
   };
-  server.run(main.send, { input: { thread: "t", text: "Hi" } });
+  await server.run(main.send, { input: { thread: "t", text: "Hi" } });
   const url = new URL(`${gatePath}/v1/messages?beta=true`, server.resolve(serve.url).get() ?? "");
   return {
     clock,

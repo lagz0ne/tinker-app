@@ -3,8 +3,7 @@ import { z } from "zod/mini";
 
 import { routes } from "~/components/requests/index.server";
 
-import { journal } from "./journal.server";
-import { digest } from "./lease.server";
+import { checkKey } from "./lease.server";
 
 // The model's door for a consumer from outside. The program sends its calls here with the key of
 // its lease; we send them on with the real key. So the real key never leaves the server, and the
@@ -37,28 +36,13 @@ const refusal = operation({
   },
 });
 
-const heldRow = z.nullable(z.object({ until: z.number() }));
-
-/** Whether the key is of a lease that holds now. */
-const admit = operation({
-  label: "gate.admit",
-  input: z.object({ given: z.string() }),
-  depends: { store: journal.store, digest },
-  run: ({ store, digest }, { input: { given }, clock }) => {
-    const hash = digest.run({ input: given }).toString("hex");
-    const held = heldRow.parse(store.keyed.get({ $hash: hash }));
-    if (!held) return { kind: "gone" as const };
-    // The next beat can still save it: the server was away, or the consumer was slow.
-    return { kind: held.until > clock.currentTimeMillis() ? ("open" as const) : ("late" as const) };
-  },
-});
-
 /** One call of the program to the model. */
 const messages = operation({
   label: "gate.messages",
-  depends: { request: routes.request.required, key, url, admit, refusal, stopping },
-  run: async ({ request, key, url, admit, refusal, stopping }) => {
-    const lease = admit.run({ input: { given: request.headers.get("x-api-key") ?? "" } });
+  depends: { request: routes.request.required, key, url, checkKey, refusal, stopping },
+  run: async ({ request, key, url, checkKey, refusal, stopping }) => {
+    const given = request.headers.get("x-api-key") ?? "";
+    const lease = await checkKey.run({ input: { key: given } });
     if (lease.kind === "gone") {
       const message = "This key's lease is over.";
       return refusal.run({ input: { status: 401, message, again: false } });

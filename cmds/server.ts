@@ -14,10 +14,12 @@ import { harnessApi } from "@/harness/contract";
 import { gate, gatePath } from "@/harness/gate.server";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
-import { here } from "@/harness/lease.server";
 import { mcp } from "@/harness/mcp.server";
 import { ownAgent } from "@/harness/own.server";
+import { postgres } from "@/harness/postgres.server";
+import { redis } from "@/harness/redis.server";
 import { script, scriptCards } from "@/harness/script.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { workApi } from "@/harness/work";
 import { worker } from "@/harness/worker.server";
 import { issues } from "@/issues";
@@ -28,12 +30,18 @@ import { todoOps } from "@/todo/ops.server";
 import { pageRows } from "./page.server";
 import { pages, paths } from "./pages";
 
-/** The env's defaults: the dev port, and the harness's log. With `HARNESS_HERE=no`
- * the server runs no agent itself: only consumers from outside do. */
+/** The env's defaults: the dev port, and the harness's file. With `HARNESS_HERE=no`
+ * the server runs no agent itself: only consumers from outside do. `HARNESS_POSTGRES` puts the log
+ * on Postgres, and `HARNESS_REDIS` puts the queue and the timers on Redis. `HARNESS_SPACE` is the
+ * schema and the start of the keys there. Servers that share them need a `HARNESS_NAME` each. */
 const defaults = {
   PORT: "4318",
   HARNESS_FILE: "harness.db",
   HARNESS_HERE: "yes",
+  HARNESS_NAME: "server",
+  HARNESS_POSTGRES: "",
+  HARNESS_REDIS: "",
+  HARNESS_SPACE: "harness",
   HARNESS_LEASE_MS: "15000",
   HARNESS_RETRY_MS: "10000",
   HARNESS_TRIES: "5",
@@ -85,15 +93,27 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
   // The model's door for consumers from outside: the real key stays here.
   const door = gate({ key: env.ANTHROPIC_API_KEY, url: env.ANTHROPIC_BASE_URL });
   const names = ["tinker", "claude-code"];
+  // Each slot has a backend of its own. With no address, a slot is in the SQLite file.
+  const file = sqlite({ file: settings.HARNESS_FILE });
+  const space = settings.HARNESS_SPACE;
+  const far = postgres({ url: settings.HARNESS_POSTGRES, schema: space });
+  const fast = redis({ url: settings.HARNESS_REDIS, prefix: `{${space}}` });
+  const slots = () => {
+    const { log } = settings.HARNESS_POSTGRES ? far : file;
+    const { queue, timers } = settings.HARNESS_REDIS ? fast : file;
+    return { log, queue, timers };
+  };
   const main = harness({
+    ...slots(),
     names,
+    here: settings.HARNESS_NAME,
     workToken: env.HARNESS_TOKEN,
     leaseMs: Number(settings.HARNESS_LEASE_MS),
     firstMs: Number(settings.HARNESS_RETRY_MS),
     tries: Number(settings.HARNESS_TRIES),
   });
   const inside = worker({
-    consumer: here,
+    consumer: settings.HARNESS_NAME,
     agents: [own.turn, claude.turn],
     names,
     take: main.take,
@@ -103,7 +123,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     save: main.save,
     load: main.load,
     leave: main.leave,
-    follow: worker.stay,
+    follow: main.follow,
   });
   const table = routes({
     stop: signal,
@@ -142,7 +162,10 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
       // The issue board: each part goes to its team's members; every call needs a viewer.
       issues.board({ serve: true, onStart: [demoSignIn, membersOnly] }),
       issues.api({ implement: issueOps, onStart: [demoSignIn] }),
-      journal({ file: settings.HARNESS_FILE }),
+      file,
+      far,
+      fast,
+      journal,
       model,
       own,
       claude,

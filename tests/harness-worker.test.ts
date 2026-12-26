@@ -8,6 +8,7 @@ import { harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
 import { mirror } from "@/harness/mirror.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { workApi } from "@/harness/work";
 import { worker } from "@/harness/worker.server";
 
@@ -20,9 +21,9 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-const until = async (ok: () => boolean) => {
+const until = async (ok: () => boolean | Promise<boolean>) => {
   const end = Date.now() + 5000;
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 5));
   }
@@ -47,12 +48,36 @@ const slow: Agent = operation({
   },
 });
 
-async function boot(leaseMs = 150) {
-  const main = harness({ names: ["slow"], leaseMs, waitMs: 1000, workToken: "right" });
+const asked = data({ label: "test.asked", initial: 0 });
+
+/** Takes one thread, and then no more. */
+const takeOnce = operation({
+  label: "test.takeOnce",
+  input: workApi["work.take"].input,
+  depends: { take: workApi["work.take"], asked: asked.atScope.controller },
+  run: async ({ take, asked }, { input, signal }) => {
+    asked.update((n) => n + 1);
+    if (asked.get() === 1) return take.run({ input });
+    await new Promise((done) => signal.addEventListener("abort", done, { once: true }));
+    return { kind: "none" as const };
+  },
+});
+
+async function boot({ leaseMs = 150, once = false } = {}) {
+  const store = sqlite({});
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names: ["slow"],
+    leaseMs,
+    waitMs: 1000,
+    workToken: "right",
+  });
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      journal({ file: ":memory:" }),
+      store,
       main,
       harnessApi({
         implement: {
@@ -87,7 +112,7 @@ async function boot(leaseMs = 150) {
         consumer: "a",
         agents: [slow],
         names: ["slow"],
-        take: workApi["work.take"],
+        take: once ? takeOnce : workApi["work.take"],
         beat: workApi["work.beat"],
         tell: workApi["work.tell"],
         hand: workApi["work.hand"],
@@ -100,27 +125,27 @@ async function boot(leaseMs = 150) {
       harnessApi({ remote: memory.client }),
       workApi({ remote: memory.client }),
       link,
-      journal({ file: ":memory:" }),
+      journal,
     ],
   }).ready;
   closers.push(() => consumer.close());
 
-  server.run(main.send, { input: { thread: "t", text: "Hi" } });
+  await server.run(main.send, { input: { thread: "t", text: "Hi" } });
   await until(() => consumer.resolve(seen).length === 1);
   return {
     main,
     server,
     seen: () => consumer.resolve(seen),
-    lines: () => server.run(journal.read, { input: { thread: "t", after: 0 } }),
+    lines: () => server.run(main.read, { input: { thread: "t", after: 0 } }),
   };
 }
 
 test("work longer than a lease keeps the thread by its beats", async () => {
   const live = await boot();
-  await until(() => live.lines().some((line) => line.body.kind === "turn.close"));
+  await until(async () => (await live.lines()).some((line) => line.body.kind === "turn.close"));
 
   expect(live.seen()).toEqual(["start", "success"]);
-  expect(live.lines().map((line) => line.body.kind)).toEqual([
+  expect((await live.lines()).map((line) => line.body.kind)).toEqual([
     "user",
     "taken",
     "turn.open",
@@ -133,18 +158,18 @@ test("a thread taken away stops the agent, and its line never gets to the log", 
   const live = await boot();
   const lease = { thread: "t", number: 1 };
   expect(await live.server.run(live.main.leave, { input: { lease } })).toEqual({ kind: "left" });
-  await until(() => live.lines().some((line) => line.body.kind === "turn.close"));
+  await until(async () => (await live.lines()).some((line) => line.body.kind === "turn.close"));
 
   // The same consumer took it again, under a new number, and went on with the same turn.
   expect(live.seen()).toEqual(["start", "failed", "start", "success"]);
-  const kinds = live.lines().map((line) => line.body.kind);
+  const kinds = (await live.lines()).map((line) => line.body.kind);
   expect(kinds.filter((kind) => kind === "taken")).toHaveLength(2);
   expect(kinds.filter((kind) => kind === "turn.open")).toHaveLength(1);
   expect(kinds.filter((kind) => kind === "step.intent")).toHaveLength(1);
 });
 
 test("a thread that another consumer holds: the next beat says so, and the agent stops", async () => {
-  const live = await boot();
+  const live = await boot({ once: true });
   const lease = { thread: "t", number: 1 };
   const left = live.server.run(live.main.leave, { input: { lease } });
   const next = live.server.run(live.main.take, { input: { consumer: "b", agents: ["slow"] } });
@@ -153,11 +178,11 @@ test("a thread that another consumer holds: the next beat says so, and the agent
 
   await until(() => live.seen().length === 2);
   expect(live.seen()).toEqual(["start", "failed"]);
-  expect(live.lines().some((line) => line.body.kind === "step.intent")).toBe(false);
+  expect((await live.lines()).some((line) => line.body.kind === "step.intent")).toBe(false);
 });
 
 test("a server that is gone: a line tries again until the lease ends, then the agent stops", async () => {
-  const live = await boot(600);
+  const live = await boot({ leaseMs: 600 });
   await live.server.close();
   await until(() => live.seen().length === 2);
   expect(live.seen()).toEqual(["start", "failed"]);

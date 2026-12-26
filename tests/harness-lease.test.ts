@@ -4,8 +4,8 @@ import { makeTestClock, memory } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { harness } from "@/harness/harness.server";
-import { journal } from "@/harness/journal.server";
 import { mirror } from "@/harness/mirror.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { workApi } from "@/harness/work";
 
 // The five calls of a consumer, as the server answers them, on a clock that the test moves.
@@ -18,12 +18,21 @@ afterEach(async () => {
 
 async function boot(token = "right") {
   const clock = makeTestClock({ now: 1000 });
-  const main = harness({ names: ["tinker"], leaseMs: 1000, waitMs: 5000, workToken: "right" });
+  const store = sqlite({});
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names: ["tinker"],
+    leaseMs: 1000,
+    waitMs: 5000,
+    workToken: "right",
+  });
   const server = await createScope({
     clock,
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      journal({ file: ":memory:" }),
+      store,
       main,
       workApi({
         implement: {
@@ -61,8 +70,10 @@ async function boot(token = "right") {
       server.run(main.send, { input: { thread, text: "Hi", agent } }),
     take: (name: string, agents = ["tinker"]) =>
       consumer.run(workApi["work.take"], { input: { consumer: name, agents } }),
-    kinds: (thread: string) =>
-      server.run(journal.read, { input: { thread, after: 0 } }).map(({ body }) => body.kind),
+    kinds: async (thread: string) => {
+      const lines = await server.run(main.read, { input: { thread, after: 0 } });
+      return lines.map(({ body }) => body.kind);
+    },
   };
 }
 
@@ -79,7 +90,7 @@ const open = { kind: "turn.open" as const, turn: "1", agent: "tinker" };
 
 test("a take gives a thread with a number; the same tell twice is on the log once", async () => {
   const live = await boot();
-  live.say("t");
+  await live.say("t");
   const got = await taken(live, "a");
   expect(got).toEqual({
     kind: "lease",
@@ -92,12 +103,12 @@ test("a take gives a thread with a number; the same tell twice is on the log onc
   const tell = { input: { lease: got.lease, count: 1, lines: [open] } };
   expect(await live.consumer.run(workApi["work.tell"], tell)).toEqual({ kind: "told", seq: 3 });
   expect(await live.consumer.run(workApi["work.tell"], tell)).toEqual({ kind: "told", seq: 3 });
-  expect(live.kinds("t")).toEqual(["user", "taken", "turn.open"]);
+  expect(await live.kinds("t")).toEqual(["user", "taken", "turn.open"]);
 });
 
 test("a beat keeps a thread; without it another takes it, and the old number is refused", async () => {
   const live = await boot();
-  live.say("t");
+  await live.say("t");
   const { lease } = await taken(live, "a");
 
   live.clock.advance(900);
@@ -108,7 +119,7 @@ test("a beat keeps a thread; without it another takes it, and the old number is 
   const next = live.take("b");
   live.clock.advance(900);
   await new Promise((r) => setTimeout(r, 20));
-  expect(live.kinds("t")).toEqual(["user", "taken"]);
+  expect(await live.kinds("t")).toEqual(["user", "taken"]);
   live.clock.advance(100);
   expect(await next).toMatchObject({ kind: "lease", lease: { thread: "t", number: 2 } });
 
@@ -122,18 +133,18 @@ test("a beat keeps a thread; without it another takes it, and the old number is 
   expect(await live.consumer.run(workApi["work.leave"], { input: { lease } })).toEqual({
     kind: "gone",
   });
-  expect(live.kinds("t")).toEqual(["user", "taken", "taken"]);
+  expect(await live.kinds("t")).toEqual(["user", "taken", "taken"]);
 });
 
 test("a consumer whose lease ran out while its take waited does not get that thread back", async () => {
   const live = await boot();
-  live.say("t");
+  await live.say("t");
   await taken(live, "a");
   const waiting = live.take("a");
   await new Promise((r) => setTimeout(r, 20));
   live.clock.advance(1000);
   await new Promise((r) => setTimeout(r, 20));
-  expect(live.kinds("t")).toEqual(["user", "taken"]);
+  expect(await live.kinds("t")).toEqual(["user", "taken"]);
 
   expect(await live.take("a")).toMatchObject({ kind: "lease", lease: { number: 2 } });
   live.clock.advance(5000);
@@ -142,7 +153,7 @@ test("a consumer whose lease ran out while its take waited does not get that thr
 
 test("a thread given back is free at once, and only for an agent that the taker has", async () => {
   const live = await boot();
-  live.say("t");
+  await live.say("t");
   const { lease } = await taken(live, "a");
 
   const other = live.take("b", ["codex"]);
@@ -158,13 +169,13 @@ test("a thread given back is free at once, and only for an agent that the taker 
 
 test("a task for another agent is one thread, also when it is sent twice", async () => {
   const live = await boot();
-  live.say("t");
+  await live.say("t");
   const { lease } = await taken(live, "a");
   const task = { input: { lease, call: "c", agent: "tinker", task: "Go" } };
   const handed = { kind: "handed", thread: "t~c" };
   expect(await live.consumer.run(workApi["work.hand"], task)).toEqual(handed);
   expect(await live.consumer.run(workApi["work.hand"], task)).toEqual(handed);
-  expect(live.kinds("t~c")).toEqual(["user"]);
+  expect(await live.kinds("t~c")).toEqual(["user"]);
 
   const nobody = { input: { ...task.input, call: "d", agent: "codex" } };
   expect(await live.consumer.run(workApi["work.hand"], nobody)).toEqual({ kind: "no-agent" });
@@ -172,7 +183,7 @@ test("a task for another agent is one thread, also when it is sent twice", async
 
 test("a consumer with a wrong token is refused", async () => {
   const live = await boot("wrong");
-  live.say("t");
+  await live.say("t");
   await expect(live.take("a")).rejects.toMatchObject({ fault: "refused" });
-  expect(live.kinds("t")).toEqual(["user"]);
+  expect(await live.kinds("t")).toEqual(["user"]);
 });

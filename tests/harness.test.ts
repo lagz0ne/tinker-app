@@ -8,10 +8,10 @@ import { harnessPage } from "@/harness/client";
 import { type Act, harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
-import { here } from "@/harness/lease.server";
 import { type Answer, askShape, type Message, type Model } from "@/harness/model.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
+import { sqlite } from "@/harness/sqlite.server";
 import { actText, segments } from "@/harness/surface";
 import { emptyView } from "@/harness/view";
 import { worker } from "@/harness/worker.server";
@@ -65,9 +65,16 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     cards: scriptCards,
   });
   const names = ["tinker"];
-  const main = harness({ names, firstMs: 20 });
+  const store = sqlite({});
+  const main = harness({
+    log: store.log,
+    queue: store.queue,
+    timers: store.timers,
+    names,
+    firstMs: 20,
+  });
   const inside = worker({
-    consumer: here,
+    consumer: "server",
     agents: [own.turn],
     names,
     take: main.take,
@@ -77,12 +84,13 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     save: main.save,
     load: main.load,
     leave: main.leave,
-    follow: worker.stay,
+    follow: main.follow,
   });
   const server = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      journal({ file: ":memory:" }),
+      store,
+      journal,
       model,
       own,
       inside,
@@ -109,7 +117,7 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     ],
   }).ready;
   closers.push(() => tab.close());
-  return { server, tab, wire };
+  return { main, server, tab, wire };
 }
 
 /** The page's own view of a thread. */
@@ -179,14 +187,14 @@ test("typed text in place of a tap ends the question, and the model reads the te
 });
 
 test("words for a busy turn steer it: one turn, one more model call", async () => {
-  const { server, tab } = await boot({ paceMs: 5 });
+  const { main, server, tab } = await boot({ paceMs: 5 });
   const seen = follow(tab, "t");
   await say(tab, "t", "one two three four five six seven eight nine ten");
   await until(() => seen.last?.kind === "step");
   await say(tab, "t", "and eleven");
   await until(() => seen.over);
 
-  const lines = server.run(journal.read, { input: { thread: "t", after: 0 } });
+  const lines = await server.run(main.read, { input: { thread: "t", after: 0 } });
   expect(lines.filter((line) => line.body.kind === "turn.open")).toHaveLength(1);
   expect(seen.last).toMatchObject({ text: "You said: and eleven" });
 });
@@ -311,14 +319,14 @@ const full: Model = operation({
 });
 
 test("a full model: the same step runs again after a wait, and leaves one reply", async () => {
-  const { server, tab } = await boot({ brain: full });
+  const { main, server, tab } = await boot({ brain: full });
   const seen = follow(tab, "t");
   await say(tab, "t", "Go");
   await until(() => seen.over);
 
   expect(seen.view.turn).toMatchObject({ end: "done", note: undefined });
   expect(seen.view.items).toMatchObject([{ kind: "user" }, { kind: "step", text: "Here it is." }]);
-  const lines = server.run(journal.read, { input: { thread: "t", after: 0 } });
+  const lines = await server.run(main.read, { input: { thread: "t", after: 0 } });
   const waits = lines.flatMap(({ at, body }) => (body.kind === "turn.wait" ? [body.at - at] : []));
   expect(waits).toHaveLength(2);
   expect(waits[0]).toBeGreaterThanOrEqual(60);
