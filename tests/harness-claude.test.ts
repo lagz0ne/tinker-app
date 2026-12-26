@@ -57,7 +57,7 @@ async function boot(file: string) {
     cards: scriptCards,
   });
   const names = ["claude-code", "tinker"];
-  const main = harness({ names });
+  const main = harness({ names, tries: 3, firstMs: 20 });
   const inside = worker({
     consumer: here,
     agents: [claude.turn, own.turn],
@@ -92,6 +92,7 @@ async function boot(file: string) {
           "thread.events": main.events,
           "thread.send": main.send,
           "surface.act": main.act,
+          "wait.end": main.endWait,
         },
       }),
       memory.server({ services: [harnessApi] }),
@@ -192,7 +193,7 @@ test("its question waits for the tap; a bad surface comes back to it as findings
   expect(live.last).toMatchObject({ text: expect.stringContaining('"error":true') });
 });
 
-test("its error and its early end both fail the turn, with the reason", async () => {
+test("its error fails the turn; after an early end it goes on, and at the third the turn fails", async () => {
   const live = await boot(await newLog());
   await say(live.tab, "Fail");
   await ended(live, 1);
@@ -200,7 +201,26 @@ test("its error and its early end both fail the turn, with the reason", async ()
 
   await say(live.tab, "Break");
   await ended(live, 2);
-  expect(live.view.turn?.note).toMatch(/exited with code 3/);
+  expect(live.view.turn).toMatchObject({ end: "done", note: undefined });
+  expect(live.last).toMatchObject({ text: "Your turn stopped before its end. Go on." });
+
+  await say(live.tab, "Always break");
+  await ended(live, 3);
+  expect(live.view.turn?.note).toMatch(/exited with code 3.* It failed 3 times\.$/s);
+});
+
+test("a full API: the turn waits until the account's limit ends, then goes on", async () => {
+  const live = await boot(await newLog());
+  await say(live.tab, "Be full");
+  await ended(live, 1);
+  expect(live.view.turn).toMatchObject({ end: "done", note: undefined });
+  expect(live.last).toMatchObject({ text: "Your turn stopped before its end. Go on." });
+
+  const lines = live.server.run(journal.read, { input: { thread: "t", after: 0 } });
+  const fault = lines.find(({ body }) => body.kind === "turn.fault");
+  expect(fault?.body).toMatchObject({ note: "You reached your limit" });
+  const again = lines.findLast(({ body }) => body.kind === "taken");
+  expect((again?.at ?? 0) - (fault?.at ?? 0)).toBeGreaterThanOrEqual(1000);
 });
 
 test("a server that closes in its question goes on with the same session after a start", async () => {

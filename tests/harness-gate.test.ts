@@ -135,7 +135,7 @@ test("a server with no model key says so", async () => {
   const live = await boot();
   const { key } = await live.take();
   const answer = await live.call(key);
-  expect(answer.status).toBe(500);
+  expect(answer.status).toBe(403);
   expect(await answer.json()).toMatchObject({
     error: { message: expect.stringContaining("ANTHROPIC_API_KEY") },
   });

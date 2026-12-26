@@ -77,6 +77,16 @@
   color: #555;
   overflow-wrap: anywhere;
 }
+.hs-wait {
+  border: 1px solid #111;
+  padding: 4px 12px 12px;
+  margin: 12px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.hs-wait button {
+  margin-right: 8px;
+}
 .hs-child {
   border-left: 2px solid #d6002a;
   padding-left: 12px;
@@ -84,10 +94,11 @@
 }
 .hs form {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 12px 0;
 }
 .hs form input {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
 }

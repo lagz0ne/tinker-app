@@ -26,6 +26,8 @@ const userLine = z.object({
   text: z.string(),
   agent: z.optional(z.string()),
   act: z.optional(z.object({ block: z.string(), act: actShape })),
+  /** The timer that it waited on. */
+  timer: z.optional(z.string()),
 });
 
 /** A consumer holds the thread from here on, under a lease with this number. */
@@ -34,6 +36,27 @@ const takenLine = z.object({
   consumer: z.string(),
   lease: z.number(),
 });
+
+/** What the server writes about time. `at` is a "not before", on the server's clock. */
+const waitLines = [
+  /** The turn stays open and no one holds it. `tries` of `of` are used. */
+  z.object({
+    kind: z.literal("turn.wait"),
+    turn: z.string(),
+    at: z.number(),
+    tries: z.number(),
+    of: z.number(),
+  }),
+  /** Words for later. When the time comes, they are a submission that names the timer. */
+  z.object({
+    kind: z.literal("timer.set"),
+    timer: z.string(),
+    at: z.number(),
+    text: z.string(),
+    agent: z.optional(z.string()),
+  }),
+  z.object({ kind: z.literal("timer.off"), timer: z.string() }),
+] as const;
 
 /** What a consumer writes while it holds a thread. */
 const workLines = [
@@ -45,6 +68,14 @@ const workLines = [
     end: turnEnd,
     through: z.number(),
     note: z.optional(z.string()),
+  }),
+  /** The turn failed, and may work later: a full model, a program that died. The server decides
+   * when, and how often. `after`: the least wait in ms, when the agent knows it. */
+  z.object({
+    kind: z.literal("turn.fault"),
+    turn: z.string(),
+    note: z.string(),
+    after: z.optional(z.number()),
   }),
   z.object({ kind: z.literal("step.intent"), turn: z.string(), step: z.string() }),
   z.object({ kind: z.literal("text"), step: z.string(), text: z.string() }),
@@ -68,7 +99,12 @@ export type Work = z.infer<typeof workShape>;
  * One line of the log. An intent goes in before the work, its outcome after it (a write-ahead
  * log). So after a crash, an intent with no outcome names the work that was cut.
  */
-export const bodyShape = z.discriminatedUnion("kind", [userLine, takenLine, ...workLines]);
+export const bodyShape = z.discriminatedUnion("kind", [
+  userLine,
+  takenLine,
+  ...waitLines,
+  ...workLines,
+]);
 
 export type Body = z.infer<typeof bodyShape>;
 
@@ -103,6 +139,8 @@ export const harnessApi = rpc({
       thread: z.string(),
       text: z.string().check(z.trim(), z.minLength(1)),
       agent: z.optional(z.string()),
+      /** Sends the words after this time, in ms. */
+      after: z.optional(z.number().check(z.positive())),
     }),
     output: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("sent"), seq: z.number() }),
@@ -118,6 +156,16 @@ export const harnessApi = rpc({
       z.object({ kind: z.literal("sent") }),
       /** The block was used before: from another tab, or by a double click. */
       z.object({ kind: z.literal("used") }),
+      z.object({ kind: z.literal("gone") }),
+    ]),
+  },
+  /** Ends a wait before its time: of a turn that failed, or of words for later. `drop` stops the
+   * turn, or takes the words back. */
+  "wait.end": {
+    input: z.object({ thread: z.string(), id: z.string(), how: z.enum(["now", "drop"]) }),
+    output: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("done") }),
+      /** Nothing waits under this id: it goes on already, or it ended. */
       z.object({ kind: z.literal("gone") }),
     ]),
   },

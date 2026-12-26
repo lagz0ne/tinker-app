@@ -39,7 +39,12 @@ export type Turn = {
   readonly agent: string;
   readonly end?: "done" | "failed" | "cut";
   readonly note?: string;
+  /** It failed, and tries again at `at`. */
+  readonly wait?: { readonly at: number; readonly tries: number; readonly of: number };
 };
+
+/** Words for later. */
+export type Timer = { readonly id: string; readonly at: number; readonly text: string };
 
 export type View = {
   readonly seq: number;
@@ -52,28 +57,66 @@ export type View = {
   /** The last submission that a turn took. */
   readonly through: number;
   readonly sessions: Readonly<Record<string, string>>;
+  readonly timers: readonly Timer[];
 };
 
-export const emptyView: View = { seq: 0, items: [], through: 0, sessions: {} };
+export const emptyView: View = { seq: 0, items: [], through: 0, sessions: {}, timers: [] };
 
 type Item = View["items"][number];
 
-/** The part of the view that says where the turn stands. */
+/** A turn that failed: its reason, its next time, and its next try. */
+const foldWait = operation({
+  label: "harness.foldWait",
+  input: z.object({ turn: z.custom<Turn>(), body: bodyShape }),
+  run: (_, { input: { turn, body } }): Turn => {
+    if (body.kind === "turn.fault") return { ...turn, note: body.note };
+    if (body.kind === "turn.wait") {
+      const { at, tries, of } = body;
+      return { ...turn, wait: { at, tries, of } };
+    }
+    if (body.kind !== "taken" || turn.end) return turn;
+    return { ...turn, note: undefined, wait: undefined };
+  },
+});
+
+/** Where the turn stands. */
 const foldTurn = operation({
   label: "harness.foldTurn",
-  input: z.object({ view: z.custom<View>(), event: eventShape }),
-  run: (_, { input: { view, event } }): Partial<View> => {
-    const { body } = event;
+  input: z.object({ turn: z.optional(z.custom<Turn>()), body: bodyShape }),
+  depends: { foldWait },
+  run: ({ foldWait }, { input: { turn, body } }): Turn | undefined => {
+    if (body.kind === "turn.open") return { id: body.turn, agent: body.agent };
+    if (!turn) return undefined;
+    if (body.kind !== "turn.close") return foldWait.run({ input: { turn, body } });
+
+    return { ...turn, end: body.end, note: body.note, wait: undefined };
+  },
+});
+
+/** Who works on the thread, and how far they came. */
+const foldThread = operation({
+  label: "harness.foldThread",
+  input: z.object({ view: z.custom<View>(), body: bodyShape }),
+  run: (_, { input: { view, body } }): Partial<View> => {
     if (body.kind === "user") return { agent: body.agent ?? view.agent };
     if (body.kind === "taken") return { holder: body.consumer };
-    if (body.kind === "turn.open") return { turn: { id: body.turn, agent: body.agent } };
-    if (body.kind === "session") {
-      return { sessions: { ...view.sessions, [body.agent]: body.session } };
-    }
-    if (body.kind !== "turn.close") return {};
+    if (body.kind === "turn.close") return { through: body.through };
+    if (body.kind !== "session") return {};
+    return { sessions: { ...view.sessions, [body.agent]: body.session } };
+  },
+});
 
-    const { end, note, through } = body;
-    return { through, turn: view.turn && { ...view.turn, end, note } };
+/** The words that wait for their time. */
+const foldTimers = operation({
+  label: "harness.foldTimers",
+  input: z.object({ timers: z.custom<View["timers"]>(), body: bodyShape }),
+  run: (_, { input: { timers, body } }): View["timers"] => {
+    if (body.kind === "timer.set") {
+      const { timer: id, at, text } = body;
+      return [...timers, { id, at, text }];
+    }
+    if (body.kind !== "timer.off" && body.kind !== "user") return timers;
+    return timers.filter(({ id }) => id !== body.timer);
   },
 });
 
@@ -128,14 +171,16 @@ const foldItems = operation({
 export const fold = operation({
   label: "harness.fold",
   input: z.object({ view: z.custom<View>(), event: eventShape }),
-  depends: { foldTurn, foldItems },
-  run: ({ foldTurn, foldItems }, { input: { view, event } }): View => {
+  depends: { foldThread, foldTurn, foldItems, foldTimers },
+  run: ({ foldThread, foldTurn, foldItems, foldTimers }, { input: { view, event } }): View => {
     if (event.seq <= view.seq) return view;
 
     return {
       ...view,
-      ...foldTurn.run({ input: { view, event } }),
+      ...foldThread.run({ input: { view, body: event.body } }),
+      turn: foldTurn.run({ input: { turn: view.turn, body: event.body } }),
       items: foldItems.run({ input: { items: view.items, event } }),
+      timers: foldTimers.run({ input: { timers: view.timers, body: event.body } }),
       seq: event.seq,
     };
   },

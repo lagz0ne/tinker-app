@@ -35,6 +35,8 @@ const defaults = {
   HARNESS_FILE: "harness.db",
   HARNESS_HERE: "yes",
   HARNESS_LEASE_MS: "15000",
+  HARNESS_RETRY_MS: "10000",
+  HARNESS_TRIES: "5",
 };
 
 /** The host starts the server; importing this command opens nothing. */
@@ -87,6 +89,8 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
     names,
     workToken: env.HARNESS_TOKEN,
     leaseMs: Number(settings.HARNESS_LEASE_MS),
+    firstMs: Number(settings.HARNESS_RETRY_MS),
+    tries: Number(settings.HARNESS_TRIES),
   });
   const inside = worker({
     consumer: here,
@@ -149,6 +153,7 @@ export default defineMain(async ({ env, args, cwd, signal, stdout, stderr, exit 
           "thread.events": main.events,
           "thread.send": main.send,
           "surface.act": main.act,
+          "wait.end": main.endWait,
         },
       }),
       workApi({

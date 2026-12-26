@@ -227,8 +227,12 @@ const think = operation({
         until,
       },
     });
+    // The step stays with no outcome: the next try makes it again.
+    if (reply.kind === "again") return reply;
+
     const calls = reply.calls.map((call, at) => ({ ...call, call: `${step}/${at}` }));
     await write.run({ input: { thread, line: { kind: "step.outcome", step, calls } } });
+    return undefined;
   },
 });
 
@@ -251,7 +255,8 @@ const turn = operation({
       if (next.count >= deps.maxSteps) {
         return { kind: "failed", through: view.seq, note: `It took ${next.count} steps.` };
       }
-      await deps.think.run({ input: { thread, turn, step: next.step, until } });
+      const again = await deps.think.run({ input: { thread, turn, step: next.step, until } });
+      if (again) return again;
     }
     return { kind: "stopped" };
   },

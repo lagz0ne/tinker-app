@@ -9,7 +9,7 @@ import { type Act, harnessApi } from "@/harness/contract";
 import { harness } from "@/harness/harness.server";
 import { journal } from "@/harness/journal.server";
 import { here } from "@/harness/lease.server";
-import { askShape, type Message, type Model } from "@/harness/model.server";
+import { type Answer, askShape, type Message, type Model } from "@/harness/model.server";
 import { ownAgent } from "@/harness/own.server";
 import { script, scriptCards } from "@/harness/script.server";
 import { actText, segments } from "@/harness/surface";
@@ -65,7 +65,7 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
     cards: scriptCards,
   });
   const names = ["tinker"];
-  const main = harness({ names });
+  const main = harness({ names, firstMs: 20 });
   const inside = worker({
     consumer: here,
     agents: [own.turn],
@@ -92,6 +92,7 @@ async function boot({ paceMs = 1, brain }: { paceMs?: number; brain?: Model } = 
           "thread.events": main.events,
           "thread.send": main.send,
           "surface.act": main.act,
+          "wait.end": main.endWait,
         },
       }),
       memory.server({ services: [harnessApi], codec }),
@@ -241,7 +242,7 @@ const brain: Model = operation({
     const { text, calls } = replies[heard.get().length] ?? { text: "", calls: [] };
     heard.update((all) => [...all, input.messages]);
     input.say(text);
-    return { calls };
+    return { kind: "reply" as const, calls };
   },
 });
 
@@ -267,13 +268,13 @@ test("the model's next request holds the typed action; a bad call comes back as 
 const stubborn: Model = operation({
   label: "test.stubborn",
   input: askShape,
-  run: async () => ({ calls: [{ name: "rocket.launch", input: {} }] }),
+  run: async () => ({ kind: "reply" as const, calls: [{ name: "rocket.launch", input: {} }] }),
 });
 
 const broken: Model = operation({
   label: "test.broken",
   input: askShape,
-  run: async (): Promise<{ calls: [] }> => {
+  run: async (): Promise<Answer> => {
     throw new Error("no quota");
   },
 });
@@ -291,13 +292,45 @@ test("a turn has a most number of steps, and a broken model ends the turn, not t
   }
 });
 
+const tried = data({ label: "test.tried", initial: 0 });
+
+/** A model that is full two times, the second time in the middle of a reply. */
+const full: Model = operation({
+  label: "test.full",
+  input: askShape,
+  depends: { tried: tried.atScope.controller },
+  run: async ({ tried }, { input }): Promise<Answer> => {
+    tried.update((n) => n + 1);
+    if (tried.get() === 1) return { kind: "again", note: "Full.", after: 50 };
+
+    input.say("Here ");
+    if (tried.get() === 2) return { kind: "again", note: "Cut." };
+    input.say("it is.");
+    return { kind: "reply", calls: [] };
+  },
+});
+
+test("a full model: the same step runs again after a wait, and leaves one reply", async () => {
+  const { server, tab } = await boot({ brain: full });
+  const seen = follow(tab, "t");
+  await say(tab, "t", "Go");
+  await until(() => seen.over);
+
+  expect(seen.view.turn).toMatchObject({ end: "done", note: undefined });
+  expect(seen.view.items).toMatchObject([{ kind: "user" }, { kind: "step", text: "Here it is." }]);
+  const lines = server.run(journal.read, { input: { thread: "t", after: 0 } });
+  const waits = lines.flatMap(({ at, body }) => (body.kind === "turn.wait" ? [body.at - at] : []));
+  expect(waits).toHaveLength(2);
+  expect(waits[0]).toBeGreaterThanOrEqual(60);
+});
+
 const chatty: Model = operation({
   label: "test.chatty",
   input: askShape,
   run: async (_, { input }) => {
     const count = Number(input.messages.findLast((m) => m.role === "user")?.text);
     for (let n = 0; n < count; n++) input.say(`w${String(n).padStart(4, "0")} `);
-    return { calls: [] };
+    return { kind: "reply" as const, calls: [] };
   },
 });
 

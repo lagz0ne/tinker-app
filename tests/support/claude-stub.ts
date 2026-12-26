@@ -46,8 +46,23 @@ const question = {
   elements: { yes: { type: "Button", props: { label: "Approve" }, children: [] } },
 };
 
+/** The API refuses, as for an account at its limit. */
+const beFull = () => {
+  const resetsAt = Math.ceil(Date.now() / 1000) + 1;
+  const result = "You reached your limit";
+  const content = [{ type: "text", text: result }];
+
+  print({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt } });
+  print({ type: "assistant", error: "rate_limit", message: { role: "assistant", content } });
+  print({ type: "result", subtype: "success", is_error: true, result });
+};
+
+/** Words that end the program, also when its session has them. */
+const breaks = (said: string) =>
+  said === "Break" || said === "Always break" || words.includes("Always break");
+
 const answer = async (said: string) => {
-  if (said === "Break") process.exit(3);
+  if (said === "Be full") return beFull();
   if (said === "Fail") {
     return print({ type: "result", subtype: "success", is_error: true, result: "Out of credit" });
   }
@@ -142,6 +157,7 @@ for await (const line of console) {
   started = true;
   const said = got.message.content[0]?.text ?? "";
   keep("user", { uuid: got.uuid, said });
+  if (breaks(said)) process.exit(3);
   if (said === "What did I say?") {
     reply(JSON.stringify(words));
     print({ type: "result", subtype: "success", is_error: false });

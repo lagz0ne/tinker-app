@@ -32,10 +32,15 @@ export const askShape = z.object({
   until: z.instanceof(AbortSignal),
 });
 
-export type Model = Operation.Handle<
-  Promise<{ readonly calls: readonly { readonly name: string; readonly input: unknown }[] }>,
-  z.infer<typeof askShape>
->;
+export type Answer =
+  | {
+      readonly kind: "reply";
+      readonly calls: readonly { readonly name: string; readonly input: unknown }[];
+    }
+  /** The model is full or away. The same call may work later. */
+  | { readonly kind: "again"; readonly note: string; readonly after?: number };
+
+export type Model = Operation.Handle<Promise<Answer>, z.infer<typeof askShape>>;
 
 export const model = tag<Model>({ label: "own.model" });
 

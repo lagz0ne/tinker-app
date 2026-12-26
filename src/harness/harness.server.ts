@@ -18,6 +18,7 @@ import {
   waitMs,
   workToken,
 } from "./lease.server";
+import { calmMs, endWait, firstMs, mostMs, tries } from "./retry.server";
 import { actText, segments } from "./surface";
 import type { Asked, Step, View } from "./view";
 
@@ -58,17 +59,28 @@ const send = operation({
     thread: z.string(),
     text: z.string(),
     agent: z.optional(z.string()),
+    after: z.optional(z.number()),
   }),
   depends: {
     names: known.all,
     view: journal.view,
     append: journal.append,
     submit: journal.submit,
+    stir: journal.stir,
     waiting,
   },
-  run: ({ names, view, append, submit, waiting }, { input: { thread, text, agent } }) => {
+  run: (deps, { input: { thread, text, agent, after }, clock, random }) => {
+    const { names, view, append, submit, stir, waiting } = deps;
     if (agent !== undefined && !names.includes(agent)) {
       return { kind: "no-agent" as const, agents: [...names] };
+    }
+
+    if (after !== undefined) {
+      const at = clock.currentTimeMillis() + after;
+      const body = { kind: "timer.set" as const, timer: random.uuid(), at, text, agent };
+      const seq = append.run({ input: { thread, body } });
+      stir.run();
+      return { kind: "sent" as const, seq };
     }
 
     const seq = submit.run({ input: { thread, body: { kind: "user", text, agent } } });
@@ -127,13 +139,13 @@ const act = operation({
 });
 
 /**
- * The harness: the page's three calls, and a consumer's seven. It runs no agent. The cmd implements
+ * The harness: the page's four calls, and a consumer's seven. It runs no agent. The cmd implements
  * `harnessApi` and `workApi` with its exports.
  */
 export const harness = capsule({
   label: "harness",
-  config: { names: known.all, leaseMs, waitMs, workToken },
-  exports: { events, send, act, take, beat, tell, hand, save, load, leave, consumersOnly },
+  config: { names: known.all, leaseMs, waitMs, workToken, tries, firstMs, mostMs, calmMs },
+  exports: { events, send, act, endWait, take, beat, tell, hand, save, load, leave, consumersOnly },
   hooks: {
     async start({ next, run }) {
       await run(forget, {}, { role: "setup", explain: "Frees what the last process held" });

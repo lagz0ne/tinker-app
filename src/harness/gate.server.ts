@@ -30,7 +30,8 @@ const refusal = operation({
   label: "gate.refusal",
   input: z.object({ status: z.number(), message: z.string(), again: z.boolean() }),
   run: (_, { input: { status, message, again } }) => {
-    const type = status === 401 ? "authentication_error" : "api_error";
+    const types: Record<number, string> = { 401: "authentication_error", 403: "permission_error" };
+    const type = types[status] ?? "api_error";
     const headers = { "x-should-retry": String(again) };
     return Response.json({ type: "error", error: { type, message } }, { status, headers });
   },
@@ -68,7 +69,7 @@ const messages = operation({
     }
     if (!key) {
       const message = "The harness server has no model key: set ANTHROPIC_API_KEY there.";
-      return refusal.run({ input: { status: 500, message, again: false } });
+      return refusal.run({ input: { status: 403, message, again: false } });
     }
 
     const from = new URL(request.url);

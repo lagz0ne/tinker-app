@@ -2,6 +2,7 @@ import {
   type Query,
   query,
   type SDKMessage,
+  type SDKResultMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { serve } from "@tinkered/bun";
@@ -83,7 +84,16 @@ type Running = {
   seen: number;
   /** The last submission that went to the program. */
   through: number;
+  /** How the last answer failed. `again`: it may work later. */
+  failure?: { readonly note: string; readonly again: boolean };
+  /** Whether the API was full or away in the last call. */
+  away: boolean;
+  /** When the account's limit ends, in ms. */
+  resets: number;
 };
+
+/** The program's words for a fault that passes. It made the call again itself, for some minutes. */
+const passing: readonly unknown[] = ["rate_limit", "overloaded", "server_error"];
 
 type Store = Awaited<ReturnType<typeof openStore.run>>;
 
@@ -183,12 +193,40 @@ const steer = operation({
   },
 });
 
-/** Writes one message of the program on our log. */
+/** Keeps how an answer ended. */
+const noteEnd = operation({
+  label: "claude.noteEnd",
+  input: z.object({ running: z.custom<Running>(), message: z.custom<SDKResultMessage>() }),
+  run: (_, { input: { running, message } }) => {
+    const note = message.subtype === "success" ? message.result : message.errors.join("; ");
+    running.failure = message.is_error ? { note, again: running.away } : undefined;
+  },
+});
+
+/** Keeps what a message says about the API's state and about the end of an answer. */
+const noteState = operation({
+  label: "claude.noteState",
+  input: z.object({ running: z.custom<Running>(), message: z.custom<SDKMessage>() }),
+  depends: { noteEnd },
+  run: ({ noteEnd }, { input: { running, message } }) => {
+    if (message.type === "assistant" && !message.parent_tool_use_id) {
+      running.away = passing.includes(message.error);
+    }
+    if (message.type === "rate_limit_event") {
+      const { status, resetsAt = 0 } = message.rate_limit_info;
+      running.resets = status === "rejected" ? resetsAt * 1000 : 0;
+    }
+
+    if (message.type === "result") noteEnd.run({ input: { running, message } });
+  },
+});
+
+/** Writes one message of the program on our log. It answers whether an answer ended. */
 const hearOne = operation({
   label: "claude.hearOne",
   input: z.object({ running: z.custom<Running>(), message: z.custom<SDKMessage>() }),
-  depends: { record, write: worker.write, say: worker.say },
-  run: async ({ record, write, say }, { input: { running, message }, log }) => {
+  depends: { record, noteState, write: worker.write, say: worker.say },
+  run: async ({ record, noteState, write, say }, { input: { running, message }, log }) => {
     const { thread, writing } = running;
     if (message.type === "system" && message.subtype === "mirror_error") {
       log.error("claude: lines of the session are lost", { thread, error: message.error });
@@ -197,32 +235,25 @@ const hearOne = operation({
       if (body.kind === "text") say.run({ input: { thread, line: body } });
       else await write.run({ input: { thread, line: body } });
     }
-    if (message.type !== "result") return { kind: "more" as const };
-    if (!message.is_error) return { kind: "answered" as const };
-
-    const failure = message.subtype === "success" ? message.result : message.errors.join("; ");
-    return { kind: "answered" as const, failure };
+    noteState.run({ input: { running, message } });
+    return message.type === "result";
   },
 });
 
-/** Hears the program until it ends. It answers the program's error. */
+/** Hears the program until it ends. */
 const hear = operation({
   label: "claude.hear",
   input: z.object({ running: z.custom<Running>(), over: z.instanceof(AbortController) }),
   depends: { hearOne, pass },
   run: async ({ hearOne, pass }, { input: { running, over } }) => {
-    let failure: string | undefined;
     for await (const message of running.program) {
-      const heard = await hearOne.run({ input: { running, message } });
-      if (heard.kind === "more") continue;
+      if (!(await hearOne.run({ input: { running, message } }))) continue;
 
-      failure = heard.failure;
       // Its answer is whole. With no newer words for it, the turn is over.
       if (over.signal.aborted || (await pass.run({ input: { running } }))) continue;
       over.abort();
       await running.words.close();
     }
-    return failure;
   },
 });
 
@@ -263,13 +294,15 @@ const begin = operation({
       had: new Set(had),
       seen: through,
       through,
+      away: false,
+      resets: 0,
     };
     if (!resumed) return running;
 
     await deps.settleCut.run({ input: { thread, items } });
     if (!had.length) return running;
 
-    const text = "The server that runs you stopped in the middle of your turn. Go on.";
+    const text = "Your turn stopped before its end. Go on.";
     await deps.tell.run({ input: { running, id: undefined, text } });
     return running;
   },
@@ -279,7 +312,7 @@ const turn = operation({
   label: "claude.turn",
   input: turnShape,
   depends: { openDoor, shutDoor, begin, steer, hear },
-  run: async (deps, { input, defer }): Promise<Ended> => {
+  run: async (deps, { input, clock, defer }): Promise<Ended> => {
     const { thread, turn, until } = input;
     const token = deps.openDoor.run({ input: { thread, turn } });
     defer(() => deps.shutDoor.run({ input: { token } }));
@@ -293,9 +326,14 @@ const turn = operation({
     await steering;
     if (until.aborted || heard.status === "cancelled") return { kind: "stopped" };
 
-    const { through } = running;
-    const note = heard.status === "failed" ? String(heard.error) : heard.value;
-    return note === undefined ? { kind: "done", through } : { kind: "failed", through, note };
+    // A program that died with no answer may do better in its next start.
+    const died = heard.status === "failed" && { note: String(heard.error), again: true };
+    const { through, failure = died, resets } = running;
+    if (!failure) return { kind: "done", through };
+
+    const { note, again } = failure;
+    if (!again) return { kind: "failed", through, note };
+    return { kind: "again", note, after: Math.max(0, resets - clock.currentTimeMillis()) };
   },
 });
 

@@ -120,7 +120,7 @@ const think = operation({
       input.say(piece);
       await clock.sleep(paceMs, input.until);
     }
-    return { calls };
+    return { kind: "reply" as const, calls };
   },
 });
 

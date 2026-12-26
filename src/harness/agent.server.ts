@@ -16,6 +16,8 @@ export type Ended =
   /** `through`: the last submission the agent took. */
   | { readonly kind: "done"; readonly through: number }
   | { readonly kind: "failed"; readonly through: number; readonly note: string }
+  /** It may work later. `after`: the least wait in ms, when the agent knows it. */
+  | { readonly kind: "again"; readonly note: string; readonly after?: number }
   | { readonly kind: "stopped" };
 
 export type Agent = Operation.Handle<Promise<Ended>, z.infer<typeof turnShape>>;

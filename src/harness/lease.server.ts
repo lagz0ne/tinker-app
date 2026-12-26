@@ -4,6 +4,7 @@ import { operation, resource, tag, transport } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { journal } from "./journal.server";
+import { decide, fireDue } from "./retry.server";
 import { type Piece, pieceShape, pieceSize, takeShape, workApi } from "./work";
 
 // The server's side of the work: who holds a thread, and until when. All of it is on disk, next to
@@ -39,31 +40,72 @@ export const consumersOnly = operation({
   },
 });
 
-const freeRow = z.nullable(z.object({ thread: z.string(), lease: z.number(), agent: z.string() }));
+const freeRow = z.nullable(
+  z.object({
+    thread: z.string(),
+    lease: z.number(),
+    agent: z.string(),
+    turn: z.nullable(z.string()),
+    consumer: z.nullable(z.string()),
+    /** Its last consumer neither gave it back nor said that the turn failed. */
+    lapsed: z.number(),
+    /** The line of the last grant. */
+    took: z.nullable(z.number()),
+  }),
+);
+
+/** Finds the oldest free thread. A turn that its consumer left open counts as a try: one that ends
+ * each consumer would go on for ever. */
+const findFree = operation({
+  label: "harness.findFree",
+  input: z.extend(takeShape, { asked: z.number() }),
+  depends: { names: known.all, store: journal.store, append: journal.append, decide },
+  run: ({ names, store, append, decide }, { input: { consumer, agents, asked }, clock }) => {
+    const wanted = {
+      $now: clock.currentTimeMillis(),
+      $asked: asked,
+      $consumer: consumer,
+      $first: names[0] ?? "",
+      $agents: JSON.stringify(agents),
+    };
+    for (;;) {
+      const free = freeRow.parse(store.free.get(wanted));
+      if (!free?.turn || !free.lapsed) return free;
+
+      const { thread, turn, took } = free;
+      const through = took ?? 0;
+      const note = `The consumer ${free.consumer} stopped in the turn.`;
+      append.run({ input: { thread, body: { kind: "turn.fault", turn, note } } });
+      const next = decide.run({ input: { thread, turn, through, note, lost: true } });
+      if (next.kind === "now") return free;
+    }
+  },
+});
 
 /** Gives out the oldest free thread. The number goes up with each grant. */
 const grant = operation({
   label: "harness.grant",
   input: z.extend(takeShape, { asked: z.number() }),
-  depends: { names: known.all, leaseMs, store: journal.store, append: journal.append, digest },
-  run: (deps, { input: { consumer, agents, asked }, clock, random }) => {
-    const { names, leaseMs, store, append, digest } = deps;
+  depends: {
+    leaseMs,
+    store: journal.store,
+    append: journal.append,
+    digest,
+    fireDue,
+    findFree,
+  },
+  run: (deps, { input, clock, random }) => {
+    const { leaseMs, store, append, digest, fireDue, findFree } = deps;
+    const { consumer } = input;
     const now = clock.currentTimeMillis();
     return store.atomic(() => {
-      const free = freeRow.parse(
-        store.free.get({
-          $now: now,
-          $asked: asked,
-          $consumer: consumer,
-          $first: names[0] ?? "",
-          $agents: JSON.stringify(agents),
-        }),
-      );
+      fireDue.run();
+      const free = findFree.run({ input });
       if (!free) return { kind: "none" as const };
 
       const { thread, agent } = free;
       const number = free.lease + 1;
-      const hold = { $lease: number, $consumer: consumer, $until: now + leaseMs };
+      const hold = { $lease: number, $consumer: consumer, $until: now + leaseMs, $since: now };
       store.grant.run({ $thread: thread, ...hold });
       const key = random.uuid();
       const hash = digest.run({ input: key }).toString("hex");
@@ -108,12 +150,13 @@ export const beat = operation({
 
 const heldRow = z.nullable(z.object({ told: z.number(), seq: z.number() }));
 
-/** Writes a consumer's lines, and the number of the tell, in one transaction. */
+/** Writes a consumer's lines, and the number of the tell, in one transaction. A turn that failed
+ * gets its next time in it too. */
 export const tell = operation({
   label: "harness.tell",
   input: workApi["work.tell"].input,
-  depends: { store: journal.store, append: journal.append },
-  run: async ({ store, append }, { input: { lease, count, lines } }) => {
+  depends: { store: journal.store, append: journal.append, decide },
+  run: async ({ store, append, decide }, { input: { lease, count, lines } }) => {
     const { thread, number } = lease;
     return store.atomic(() => {
       const held = heldRow.parse(store.held.get({ $thread: thread, $lease: number }));
@@ -121,7 +164,12 @@ export const tell = operation({
       if (count <= held.told) return { kind: "told" as const, seq: held.seq };
 
       let { seq } = held;
-      for (const body of lines) seq = append.run({ input: { thread, body } });
+      for (const body of lines) {
+        seq = append.run({ input: { thread, body } });
+        if (body.kind !== "turn.fault") continue;
+        const { turn, note, after } = body;
+        decide.run({ input: { thread, turn, through: seq, note, after, lost: false } });
+      }
       store.heard.run({ $thread: thread, $told: count, $seq: seq });
       return { kind: "told" as const, seq };
     });

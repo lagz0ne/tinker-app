@@ -45,6 +45,7 @@ async function boot() {
           "thread.events": main.events,
           "thread.send": main.send,
           "surface.act": main.act,
+          "wait.end": main.endWait,
         },
       }),
       workApi({

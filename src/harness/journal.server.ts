@@ -13,6 +13,15 @@ import { emptyView, fold } from "./view";
 /** The log's file; `:memory:` keeps nothing past the process. */
 const file = tag<string>({ label: "journal.file", default: ":memory:" });
 
+/** What a thread's row has about a turn that failed: its id, when this try began, the time before
+ * which no one gets the thread, and how many tries failed. */
+const laterColumns = {
+  turn: "TEXT",
+  since: "INTEGER NOT NULL DEFAULT 0",
+  ready: "INTEGER NOT NULL DEFAULT 0",
+  tries: "INTEGER NOT NULL DEFAULT 0",
+};
+
 const store = resource({
   label: "journal.store",
   depends: { file },
@@ -27,11 +36,22 @@ const store = resource({
 
     // One row a thread: what the log says about its work, and who holds it. A line and its row
     // change in one transaction. `lease` only grows, so an old holder is known by its number.
+    // `until` is 0 for a thread that was given back, so any other one in the past is of a consumer
+    // that went away. `ready` is the time before which no one gets the thread; a grant clears it.
     db.exec(`CREATE TABLE IF NOT EXISTS threads (
       thread TEXT PRIMARY KEY, agent TEXT, doing TEXT, said INTEGER NOT NULL DEFAULT 0,
       through INTEGER NOT NULL DEFAULT 0, lease INTEGER NOT NULL DEFAULT 0, consumer TEXT,
       until INTEGER NOT NULL DEFAULT 0, told INTEGER NOT NULL DEFAULT 0,
       seq INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
+    // Columns that came later. A file from before gets them here.
+    const has = new Set(db.query("SELECT name FROM pragma_table_info('threads')").values().flat());
+    for (const [name, type] of Object.entries(laterColumns)) {
+      if (!has.has(name)) db.exec(`ALTER TABLE threads ADD COLUMN ${name} ${type}`);
+    }
+    // Words for later: the timers that the log has set and not ended.
+    db.exec(`CREATE TABLE IF NOT EXISTS timers (
+      thread TEXT NOT NULL, timer TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL,
+      agent TEXT, PRIMARY KEY (thread, timer)) WITHOUT ROWID`);
     // An outside agent's own session, as the agent wrote it. No page reads it, so it is not on the
     // log: another consumer needs it to go on.
     db.exec(`CREATE TABLE IF NOT EXISTS sessions (
@@ -52,21 +72,38 @@ const store = resource({
       after: db.query("SELECT * FROM events WHERE thread = $thread AND seq > $after ORDER BY seq"),
       said: db.query(`INSERT INTO threads (thread, agent, said) VALUES ($thread, $agent, $seq)
         ON CONFLICT DO UPDATE SET agent = coalesce($agent, agent), said = $seq`),
-      opened: db.query("UPDATE threads SET doing = $agent WHERE thread = $thread"),
-      closed: db.query(
-        "UPDATE threads SET doing = NULL, through = $through WHERE thread = $thread",
-      ),
+      opened: db.query("UPDATE threads SET doing = $agent, turn = $turn WHERE thread = $thread"),
+      closed: db.query(`UPDATE threads SET doing = NULL, turn = NULL, through = $through,
+        ready = 0, tries = 0 WHERE thread = $thread`),
+      /** The lease ends with the line: the word of its consumer that it leaves can get lost. */
+      waits: db.query("UPDATE threads SET ready = $at, until = 0 WHERE thread = $thread"),
+      tried: db.query("SELECT tries, since, until FROM threads WHERE thread = $thread"),
+      count: db.query("UPDATE threads SET tries = $tries WHERE thread = $thread"),
+      /** A turn that waits for its next try, with its last wait and its last failure. */
+      waiting: db.query(`SELECT body ->> 'tries' AS tries, body ->> 'of' AS of, (
+          SELECT max(seq) FROM events WHERE thread = $thread AND kind = 'turn.fault') AS through
+        FROM threads JOIN events USING (thread)
+        WHERE thread = $thread AND turn = $turn AND ready > 0 AND kind = 'turn.wait'
+        ORDER BY events.seq DESC LIMIT 1`),
+      setTimer: db.query("INSERT INTO timers VALUES ($thread, $timer, $at, $text, $agent)"),
+      endTimer: db.query("DELETE FROM timers WHERE thread = $thread AND timer = $timer"),
+      timer: db.query("SELECT * FROM timers WHERE thread = $thread AND timer = $timer"),
+      dueTimers: db.query("SELECT * FROM timers WHERE at <= $now ORDER BY at"),
       /** The oldest thread with work that no one holds, for one of these agents. A consumer whose
        * lease ran out while its take waited may be frozen: it must ask again for that thread. */
-      free: db.query(`SELECT thread, lease, coalesce(doing, agent, $first) AS agent FROM threads
-        WHERE ${due} AND until <= $now
+      free: db.query(`SELECT thread, lease, coalesce(doing, agent, $first) AS agent, turn,
+          consumer, until > 0 AND ready = 0 AS lapsed, (SELECT max(seq) FROM events
+            WHERE thread = threads.thread AND kind = 'taken') AS took FROM threads
+        WHERE ${due} AND until <= $now AND ready <= $now
           AND coalesce(doing, agent, $first) IN (SELECT value FROM json_each($agents))
           AND NOT (consumer IS $consumer AND until > $asked)
         ORDER BY said LIMIT 1`),
-      /** When the next lease on a thread with work ends. */
-      ends: db.query(`SELECT min(until) AS at FROM threads WHERE ${due} AND until > $now`),
+      /** When the next lease or wait on a thread with work ends, or the next timer. */
+      ends: db.query(`SELECT min(at) AS at FROM (
+        SELECT max(until, ready) AS at FROM threads WHERE ${due}
+        UNION ALL SELECT at FROM timers) WHERE at > $now`),
       grant: db.query(`UPDATE threads SET lease = $lease, consumer = $consumer, until = $until,
-        told = 0, seq = 0 WHERE thread = $thread`),
+        since = $since, ready = 0, told = 0, seq = 0 WHERE thread = $thread`),
       key: db.query(`INSERT INTO keys VALUES ($thread, $lease, $hash)
         ON CONFLICT (thread) DO UPDATE SET lease = $lease, hash = $hash`),
       keyed: db.query(`SELECT until FROM keys JOIN threads USING (thread, lease)
@@ -83,9 +120,9 @@ const store = resource({
         ORDER BY part, at`),
       leave: db.query(`UPDATE threads SET until = 0, lease = lease + 1
         WHERE thread = $thread AND lease = $lease RETURNING lease`),
-      forget: db.query(
-        "UPDATE threads SET until = 0, lease = lease + 1 WHERE consumer = $consumer",
-      ),
+      /** What was held is over, but it was not given back. */
+      forget: db.query(`UPDATE threads SET until = min(until, 1), lease = lease + 1
+        WHERE consumer = $consumer`),
     };
   },
 });
@@ -108,14 +145,39 @@ const heads = data({
 /** Changes when a thread can be free with work: a taker that waits looks again. */
 const stirs = data({ label: "journal.stirs", initial: 0 });
 
-/** What a line says about the thread's work: a submission waits, a turn runs, or a turn ended. */
-const note = operation({
-  label: "journal.note",
-  input: z.object({ thread: z.string(), seq: z.number(), body: bodyShape }),
+const noteShape = z.object({ thread: z.string(), seq: z.number(), body: bodyShape });
+
+/** What a line says about words: a submission waits for a turn, or words wait for their time. */
+const noteWords = operation({
+  label: "journal.noteWords",
+  input: noteShape,
   depends: { store },
   run: ({ store }, { input: { thread: $thread, seq: $seq, body } }) => {
-    if (body.kind === "user") store.said.run({ $thread, $seq, $agent: body.agent ?? null });
-    if (body.kind === "turn.open") store.opened.run({ $thread, $agent: body.agent });
+    if (body.kind === "user") {
+      store.said.run({ $thread, $seq, $agent: body.agent ?? null });
+      if (body.timer) store.endTimer.run({ $thread, $timer: body.timer });
+    }
+
+    if (body.kind === "timer.set") {
+      const { timer: $timer, at: $at, text: $text, agent = null } = body;
+      store.setTimer.run({ $thread, $timer, $at, $text, $agent: agent });
+    }
+
+    if (body.kind === "timer.off") store.endTimer.run({ $thread, $timer: body.timer });
+  },
+});
+
+/** What a line says about the thread's turn: it runs, waits, or ended. */
+const noteTurn = operation({
+  label: "journal.noteTurn",
+  input: noteShape,
+  depends: { store },
+  run: ({ store }, { input: { thread: $thread, body } }) => {
+    if (body.kind === "turn.open") {
+      store.opened.run({ $thread, $agent: body.agent, $turn: body.turn });
+    }
+
+    if (body.kind === "turn.wait") store.waits.run({ $thread, $at: body.at });
     if (body.kind === "turn.close") store.closed.run({ $thread, $through: body.through });
   },
 });
@@ -126,12 +188,14 @@ const seqRow = z.object({ seq: z.number() });
 const append = operation({
   label: "journal.append",
   input: z.object({ thread: z.string(), body: bodyShape }),
-  depends: { store, note, heads: heads.atScope.controller },
-  run: ({ store, note, heads }, { input: { thread, body }, clock }) => {
+  depends: { store, noteWords, noteTurn, heads: heads.atScope.controller },
+  run: ({ store, noteWords, noteTurn, heads }, { input: { thread, body }, clock }) => {
     const line = { $thread: thread, $at: clock.currentTimeMillis(), $kind: body.kind };
     const { seq } = store.atomic(() => {
       const added = seqRow.parse(store.add.get({ ...line, $body: JSON.stringify(body) }));
-      note.run({ input: { thread, seq: added.seq, body } });
+      const input = { thread, seq: added.seq, body };
+      noteWords.run({ input });
+      noteTurn.run({ input });
       return added;
     });
     heads.set({ thread, seq });

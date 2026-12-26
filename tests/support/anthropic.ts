@@ -28,7 +28,7 @@ const lines: readonly { on: string; text: string; input?: unknown; slow?: boolea
   { on: "One more thing", text: "I also did the one more thing." },
   { on: "Deploy it", text: "One question first.", input: question },
   { on: "Count", text: Array.from({ length: 200 }, (_, n) => `${n}`).join(" "), slow: true },
-  { on: "The server that runs you", text: "I went on." },
+  { on: "Your turn stopped", text: "I went on." },
 ];
 
 const script = (asked: Asked) => {
@@ -62,71 +62,83 @@ const callEvents = (name: string, input: unknown) => [
   { type: "content_block_stop", index: 1 },
 ];
 
+const refuse = () => {
+  const error = { type: "overloaded_error", message: "Overloaded" };
+  return Response.json({ type: "error", error }, { status: 529 });
+};
+
 export function listenAnthropic() {
   const requests: Asked[] = [];
   /** The keys that came, each once. */
   const keys = new Set<string | null>();
+  /** While `on`, the API is overloaded. */
+  const full = { on: false };
+
+  const answer = async (request: Request): Promise<Response> => {
+    if (new URL(request.url).pathname !== "/v1/messages") {
+      return Response.json({ input_tokens: 1 });
+    }
+    keys.add(request.headers.get("x-api-key"));
+    const asked = (await request.json()) as Asked;
+    const tool = asked.tools?.find((each) => each.name.endsWith("ui_ask"));
+    // A call with no tools is Claude Code's own side work, such as a title.
+    const { text, input, slow }: { text: string; input?: unknown; slow?: boolean } = script(asked);
+    const calls = input && tool ? callEvents(tool.name, input) : [];
+    if (tool) requests.push(asked);
+
+    const message = {
+      id: `msg_${crypto.randomUUID()}`,
+      type: "message",
+      role: "assistant",
+      model: "scripted",
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    };
+    const events: { type: string; [key: string]: unknown }[] = [
+      { type: "message_start", message },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      ...(text.match(/\s*\S+/g) ?? []).map((piece) => ({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: piece },
+      })),
+      { type: "content_block_stop", index: 0 },
+      ...calls,
+      {
+        type: "message_delta",
+        delta: { stop_reason: calls.length ? "tool_use" : "end_turn", stop_sequence: null },
+        usage: { output_tokens: 1 },
+      },
+      { type: "message_stop" },
+    ];
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(out) {
+        try {
+          for (const event of events) {
+            out.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+            await Bun.sleep(slow ? 20 : 2);
+          }
+          out.close();
+        } catch {
+          // The program was killed in the middle of the reply.
+        }
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  };
   const server = Bun.serve({
     port: 0,
     idleTimeout: 0,
-    fetch: async (request) => {
-      if (new URL(request.url).pathname !== "/v1/messages") {
-        return Response.json({ input_tokens: 1 });
-      }
-      keys.add(request.headers.get("x-api-key"));
-      const asked = (await request.json()) as Asked;
-      const tool = asked.tools?.find((each) => each.name.endsWith("ui_ask"));
-      // A call with no tools is Claude Code's own side work, such as a title.
-      const { text, input, slow }: { text: string; input?: unknown; slow?: boolean } =
-        script(asked);
-      const calls = input && tool ? callEvents(tool.name, input) : [];
-      if (tool) requests.push(asked);
-
-      const message = {
-        id: `msg_${crypto.randomUUID()}`,
-        type: "message",
-        role: "assistant",
-        model: "scripted",
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 1 },
-      };
-      const events: { type: string; [key: string]: unknown }[] = [
-        { type: "message_start", message },
-        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-        ...(text.match(/\s*\S+/g) ?? []).map((piece) => ({
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "text_delta", text: piece },
-        })),
-        { type: "content_block_stop", index: 0 },
-        ...calls,
-        {
-          type: "message_delta",
-          delta: { stop_reason: calls.length ? "tool_use" : "end_turn", stop_sequence: null },
-          usage: { output_tokens: 1 },
-        },
-        { type: "message_stop" },
-      ];
-      const encoder = new TextEncoder();
-      const body = new ReadableStream<Uint8Array>({
-        async start(out) {
-          try {
-            for (const event of events) {
-              out.enqueue(
-                encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`),
-              );
-              await Bun.sleep(slow ? 20 : 2);
-            }
-            out.close();
-          } catch {
-            // The program was killed in the middle of the reply.
-          }
-        },
-      });
-      return new Response(body, { headers: { "content-type": "text/event-stream" } });
-    },
+    fetch: (request) => (full.on ? refuse() : answer(request)),
   });
-  return { url: `http://localhost:${server.port}`, requests, keys, stop: () => server.stop(true) };
+  return {
+    url: `http://localhost:${server.port}`,
+    requests,
+    keys,
+    full,
+    stop: () => server.stop(true),
+  };
 }

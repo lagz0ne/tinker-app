@@ -58,41 +58,58 @@ const nextTurn = operation({
   },
 });
 
-/** How an agent's run ends the turn on the log. A stopped run ends nothing: the next consumer
- * goes on with the turn. */
+/** The line that an agent's run leaves on the log. A stopped run leaves none: the next consumer
+ * goes on with the turn. After a failure that may pass, the turn stays open too. */
 const endOf = operation({
   label: "worker.endOf",
-  input: z.object({ ran: z.custom<RunResult<Ended> | undefined>(), said: z.number() }),
-  run: (_, { input: { ran, said } }) => {
-    if (!ran) return { end: "failed" as const, through: said, note: "There is no such agent." };
-    if (ran.status === "failed") {
-      return { end: "failed" as const, through: said, note: String(ran.error) };
-    }
+  input: z.object({
+    ran: z.custom<RunResult<Ended> | undefined>(),
+    turn: z.string(),
+    said: z.number(),
+  }),
+  run: (_, { input: { ran, turn, said } }) => {
+    const failed = { kind: "turn.close" as const, turn, end: "failed" as const, through: said };
+    if (!ran) return { ...failed, note: "There is no such agent." };
+    if (ran.status === "failed") return { ...failed, note: String(ran.error) };
     if (ran.status === "cancelled" || ran.value.kind === "stopped") return undefined;
 
     const { kind: end, ...rest } = ran.value;
-    return { end, ...rest };
+    if (end === "again") {
+      return { kind: "turn.fault" as const, turn, note: ran.value.note, ...rest };
+    }
+    return { ...failed, end, ...rest };
   },
 });
 
-/** Runs a thread's turns, one after the other, until no submission waits. */
-const drive = operation({
-  label: "worker.drive",
+/** Runs the thread's next turn. It answers whether one more can follow at once. */
+const oneTurn = operation({
+  label: "worker.oneTurn",
   input: z.object({ thread: z.string(), agent: z.string(), until: z.instanceof(AbortSignal) }),
   depends: { agents: agent.all, names: agentName.all, nextTurn, endOf, write },
   run: async (deps, { input: { thread, agent, until } }) => {
     const { agents, names, nextTurn, endOf, write } = deps;
-    while (!until.aborted) {
-      const next = await nextTurn.run({ input: { thread, agent } });
-      if (next.kind === "none") return;
+    const next = await nextTurn.run({ input: { thread, agent } });
+    if (next.kind === "none") return false;
 
-      const { turn, name, resumed, said } = next;
-      const chosen = agents[names.indexOf(name)];
-      const ran = await chosen?.settle({ input: { thread, turn, resumed, until } });
-      const end = endOf.run({ input: { ran, said } });
-      if (!end || (until.aborted && end.end === "failed")) return;
-      await write.run({ input: { thread, line: { kind: "turn.close", turn, ...end } } });
-    }
+    const { turn, name, resumed, said } = next;
+    const chosen = agents[names.indexOf(name)];
+    const ran = await chosen?.settle({ input: { thread, turn, resumed, until } });
+    const line = endOf.run({ input: { ran, turn, said } });
+    const whole = line?.kind === "turn.close" && line.end === "done";
+    if (!line || (until.aborted && !whole)) return false;
+
+    await write.run({ input: { thread, line } });
+    return line.kind === "turn.close";
+  },
+});
+
+/** Runs a thread's turns, one after the other, until no submission waits, or a turn has to. */
+const drive = operation({
+  label: "worker.drive",
+  input: z.object({ thread: z.string(), agent: z.string(), until: z.instanceof(AbortSignal) }),
+  depends: { oneTurn },
+  run: async ({ oneTurn }, { input }) => {
+    while (!input.until.aborted && (await oneTurn.run({ input })));
   },
 });
 

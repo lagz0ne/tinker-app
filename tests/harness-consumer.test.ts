@@ -51,8 +51,8 @@ test("a consumer is killed while the model writes: another goes on with the turn
   const first = await live.consumer("a");
   await say(live, "Show me the plans");
   await until(() => wrote(live) > 30);
-  await live.consumer("b");
   first.kill("SIGKILL");
+  await live.consumer("b");
   await until(() => over(live));
 
   expect(await takers(live)).toEqual(["a 1", "b 2"]);
@@ -136,8 +136,8 @@ test("a consumer dies in a Claude Code turn: another, with none of its files, go
   const first = await live.consumer("a");
   await say(live, "Count to two hundred", "claude-code");
   await until(() => wrote(live) > 30);
-  await live.consumer("b");
   first.kill("SIGKILL");
+  await live.consumer("b");
   await until(() => over(live));
 
   expect(live.view.turn).toMatchObject({ end: "done" });
@@ -163,4 +163,50 @@ test("large results of a tool: the turn goes on, and the log says what it does n
   expect(results[0]).toBe("1500002 characters: too large to show.");
   expect(results.slice(1).map((each) => each.length)).toEqual(Array(20).fill(90_000));
   expect(await takers(live)).toEqual(["a 1"]);
+}, 60_000);
+
+test("an overloaded API: the turn waits on the server, also when the server is killed", async () => {
+  const { api, live } = await bootClaude({
+    ...outside,
+    HARNESS_RETRY_MS: "8000",
+    CLAUDE_CODE_MAX_RETRIES: "0",
+  });
+  api.full.on = true;
+  await live.consumer("a");
+  await say(live, "Hello", "claude-code");
+  await until(() => live.view.turn?.wait !== undefined);
+  expect(live.view.turn?.note).toMatch(/^API Error: 529 Overloaded/);
+  const at = live.view.turn?.wait?.at ?? 0;
+
+  await live.crash();
+  api.full.on = false;
+  expect(live.view.turn?.wait).toMatchObject({ at, tries: 1 });
+  await until(() => over(live));
+  expect(live.view.turn).toMatchObject({ end: "done" });
+  // The model got the same session, with the words in it once.
+  expect(text(live)).toBe("I went on.");
+  expect(JSON.stringify(api.requests.at(-1)?.messages).split("Hello")).toHaveLength(2);
+  expect(live.view.items.filter((i) => i.kind === "user")).toHaveLength(1);
+  const lines = await live.log();
+  const again = lines.findLast(({ body }) => body.kind === "taken");
+  expect(again?.at).toBeGreaterThanOrEqual(at);
+}, 60_000);
+
+test("a turn that ends each consumer: the server stops it, and the last consumer lives", async () => {
+  const live = await boot({ ...short, HARNESS_TRIES: "2" });
+  await say(live, "I chose: Pro");
+  for (const name of ["a", "b"]) {
+    const child = await live.consumer(name);
+    await until(() => live.view.holder === name && call(live, "ui_ask") !== undefined);
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+  await live.consumer("c");
+  await until(() => over(live));
+
+  expect(live.view.turn).toMatchObject({
+    end: "failed",
+    note: "The consumer b stopped in the turn. It failed 2 times.",
+  });
+  expect(await takers(live)).toEqual(["a 1", "b 2"]);
 }, 60_000);

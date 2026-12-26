@@ -59,6 +59,7 @@ async function boot(leaseMs = 150) {
           "thread.events": main.events,
           "thread.send": main.send,
           "surface.act": main.act,
+          "wait.end": main.endWait,
         },
       }),
       workApi({
